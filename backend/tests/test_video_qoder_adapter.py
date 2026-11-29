@@ -1,9 +1,27 @@
 import importlib.util
+import sys
+from types import ModuleType
+
+import pytest
 from pathlib import Path
 
 spec=importlib.util.spec_from_file_location("video_qoder_adapter",Path(__file__).resolve().parents[2]/"deploy/video_qoder_adapter.py")
 adapter=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
+
+@pytest.fixture(autouse=True)
+def upstream_job_context(monkeypatch):
+    # The standalone main-backend suite does not install the pinned video runtime.
+    # Explicitly substitute only its job-context boundary; production imports stay strict.
+    for name in ("weiguang_backend", "weiguang_backend.services", "weiguang_backend.services.task_control"):
+        if name not in sys.modules:
+            module = ModuleType(name)
+            if not name.endswith("task_control"):
+                module.__path__ = []
+            else:
+                module.active_job = lambda: ""
+            monkeypatch.setitem(sys.modules, name, module)
+
 
 def test_full_prompt_and_output(monkeypatch):
     prompt="题"*35000
@@ -123,3 +141,20 @@ def test_auto_teaching_supplement_metadata_is_validated(monkeypatch):
         url="/jiaoyan/lessons/test/generate"
         assert client.post(url,json=body,headers=headers).json()["resolved_supplements"]==body["resolved_supplements"]
         assert client.post(url,json={**body,"resolved_supplements":{"with_proof":"x"}},headers=headers).status_code==422
+
+@pytest.mark.parametrize("kind,credit_kind", [
+    ("generate", "video_generate"), ("edit", "video_edit"), ("render", "video_other"),
+])
+def test_credit_attribution_uses_business_job(monkeypatch, kind, credit_kind):
+    context = sys.modules["weiguang_backend.services.task_control"]
+    monkeypatch.setattr(context, "active_job", lambda: "video-job-123")
+    monkeypatch.setattr(adapter, "job_prompt_data", lambda: {"kind": kind})
+    monkeypatch.setattr(adapter, "cancelled", lambda _: False)
+    calls = []
+    def request(method, path, data=None):
+        calls.append(data)
+        return 200, {"state": "done", "answer": "code"}
+    monkeypatch.setattr(adapter, "request", request)
+    assert adapter.chat_cli("qoder_cli", "", "Auto", prompt="test")["status"] == "ok"
+    assert calls[0]["credit_group"] == "video-job-123"
+    assert calls[0]["credit_kind"] == credit_kind

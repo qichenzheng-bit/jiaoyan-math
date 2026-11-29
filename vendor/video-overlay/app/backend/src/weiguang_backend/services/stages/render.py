@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import time
 from pathlib import Path
@@ -210,6 +211,13 @@ def run(ctx, state) -> None:
             job_log(db, job, "完成", "输出完毕（视频已生成，可预览、下载或微调）")
             db.commit()
         published_ok = True
+    except Exception:
+        # Preserve the original traceback in the private service journal before cleanup.
+        # The user-facing job error remains sanitized by the existing queue handler.
+        logging.getLogger(__name__).exception(
+            "Video render failed: job_id=%s lesson_id=%s", job_id, lesson_id
+        )
+        raise
     finally:
         # 清理中间 work 目录与失败任务的孤立大文件产物，避免磁盘膨胀。
         for candidate_dir in (folder / "work", source_folder / "work"):

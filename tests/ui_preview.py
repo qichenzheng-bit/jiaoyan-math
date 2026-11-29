@@ -1322,7 +1322,8 @@ with sync_playwright() as p:
                     expect(page.locator(selector).first).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), label
                     if label=="settings":
-                        expect(page.locator(".settings-new-menu .settings-menu-row")).to_have_count(6)
+                        expect(page.locator(".settings-new-menu .settings-menu-row")).to_have_count(7)
+                        expect(page.get_by_text("积分流水",exact=True)).to_be_visible()
                         expect(page.get_by_text("AI 记忆与提示词管理",exact=True)).to_have_count(0)
                         page.get_by_role("button",name="外观与显示",exact=False).click()
                         expect(page.get_by_label("主题",exact=True)).to_be_visible()
