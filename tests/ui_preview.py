@@ -1326,7 +1326,7 @@ with sync_playwright() as p:
                         expect(page.get_by_text("积分流水",exact=True)).to_be_visible()
                         expect(page.get_by_text("AI 记忆与提示词管理",exact=True)).to_have_count(0)
                         page.get_by_role("button",name="外观与显示",exact=False).click()
-                        expect(page.get_by_label("主题",exact=True)).to_be_visible()
+                        expect(page.get_by_role("combobox",name="主题",exact=True)).to_be_visible()
                         page.get_by_role("button",name="返回设置",exact=True).click()
                         expect(page.locator(".settings-new-menu")).to_be_visible()
                     assert page.locator(".workspace > .topbar").evaluate("(el)=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1}"),label
