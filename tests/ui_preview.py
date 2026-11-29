@@ -614,10 +614,11 @@ with sync_playwright() as p:
                     assert page.locator("#workspace-navigation").get_by_role("link",name="首页",exact=True).count()==0
                 if name=="12-create":
                     page.wait_for_url("**/project/creation")
-                    page.locator(".project-hub").get_by_role("heading",name="教学制作",exact=True).wait_for()
+                    page.locator(".project-hub").get_by_role("heading",name="我的教学资料",exact=True).wait_for()
                     expect(page.locator(".project-hub .project-link")).to_have_count(4)
                     expect(page.locator(".production-grid .production-video")).to_have_count(1)
                     expect(page.locator(".production-grid .production-document")).to_have_count(3)
+                    assert page.locator(".production-grid .production-video").evaluate("el => Math.abs(el.getBoundingClientRect().width - document.querySelector('.production-document').getBoundingClientRect().width) < 2")
                     expect(page.locator(".production-library")).to_have_attribute("href","/teaching-library")
                     expect(page.get_by_role("button",name="草稿",exact=True)).to_be_visible()
                     page.get_by_role("button",name="已完成",exact=True).click()

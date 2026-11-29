@@ -222,6 +222,9 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         textbook=client.post("/api/documents",headers=origin,json=textbook_payload)
         assert textbook.status_code==200,textbook.text
         textbook=textbook.json()
+        draft_list=client.get("/api/documents",params={"kind":"textbook","q":textbook["title"],"production_state":"draft"}).json()
+        assert draft_list["total"]==1 and draft_list["items"][0]["production_state"]=="draft"
+        assert client.get("/api/documents",params={"kind":"textbook","q":textbook["title"],"production_state":"completed"}).json()["total"]==0
         versions=client.get("/api/documents/"+textbook["id"]+"/versions").json()
         assert versions["current_revision"]==1 and versions["items"][0]["revision"]==1
         edited=client.put("/api/documents/"+textbook["id"],headers=origin,json={**textbook,"title":"教材章节测试·修订"})

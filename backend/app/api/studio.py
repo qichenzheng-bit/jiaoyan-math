@@ -43,6 +43,7 @@ class Work(BaseModel):
     document_id:str|None=Field(default=None,max_length=36)
     resource_id:str|None=Field(default=None,max_length=36)
     content:str=Field(default="",max_length=50000)
+    draft_content:str=Field(default="",max_length=50000)
     note:str=Field(default="",max_length=2000)
 class Publication(BaseModel):
     platform:Platform
@@ -93,6 +94,7 @@ def validate(db,body,ident=None):
         if any(len(t)>60 for t in d["tags"]):raise HTTPException(422,"标签过长")
         d["tags"]=list(dict.fromkeys(t.strip() for t in d["tags"] if t.strip()))
     if body.kind=="work":
+        if d.get("draft_content") and d["category"]!="cover":raise HTTPException(422,"仅封面支持独立编辑草稿")
         old=db.get(Item,ident) if ident else None
         if old and old.data.get("video_project_id") and (d["category"]!="video" or d["video_project_id"]!=old.data["video_project_id"]):raise HTTPException(422,"视频作品的关联不可修改")
         if d["category"]=="video":
