@@ -1350,6 +1350,7 @@ with sync_playwright() as p:
                 assert compact_row["items"][0]["primary_knowledge_tag"]=="连续函数"
                 expect(page.get_by_role("heading",name="整体预览",exact=True)).to_be_visible()
                 page.get_by_role("button",name="新建来源",exact=True).click()
+                page.get_by_label("所属科目",exact=True).fill("高等数学")
                 page.route("**/api/intelligence/jobs/compact-single/direct-register",lambda route:route.fulfill(json={"document_id":"registered-doc","source_id":"source-test","source_title":"测试来源","total":1,"counts":{"question_create":1,"question_reuse":0}}))
                 try:
                     with page.expect_request(lambda req:req.url.endswith("/direct-register") and req.method=="POST") as registration:

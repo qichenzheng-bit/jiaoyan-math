@@ -538,10 +538,10 @@ def direct_register(id:str,body:DirectIntake,db:Session=Depends(get_db),user:Use
         source=bank.active_source(db,j.source_id,True)
     else:
         if not body.title.strip():raise HTTPException(422,"请填写实际资料来源")
-        data=bank.clean(bank.Draft(kind="source",title=body.title,content=body.title,subject="" if body.source_type=="exam" else j.subject,source_type=body.source_type,cohort_year=body.year,edition=body.edition,exam_type=body.exam_type),db)
+        data=bank.clean(bank.Draft(kind="source",title=body.title,content=body.title,subject=body.subject or ("" if body.source_type=="exam" else j.subject),source_type=body.source_type,cohort_year=body.year,edition=body.edition,exam_type=body.exam_type),db)
         bank.guard_source_identity(db,data)
         source=Resource(id=str(uuid4()),code=bank.new_code(db,"source"),**data,revision=1,sources_revision=1,archived=False,created_at=now(),updated_at=now())
-        db.add(source);db.flush();bank.snapshot(db,source)
+        db.add(source);db.flush();bank.save_source_metadata(db,source,body.catalog);bank.snapshot(db,source)
     j.source_id=source.id
     converted=convert_reviewed_job(id,Convert(revision=body.revision),db,user,commit=False)
     d=docs.row(db,converted["document_id"])

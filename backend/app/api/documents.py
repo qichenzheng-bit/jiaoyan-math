@@ -1637,6 +1637,8 @@ def cancel_intake_run(id:str,body:IntakeRunStep,db:Session=Depends(get_db),user:
 
 class IntakeSourceBind(BaseModel):
     revision:int=Field(ge=1)
+    subject:str=Field(default="",max_length=40)
+    catalog:bank.SourceMetadata|None=None
     source_id:str|None=Field(default=None,max_length=36)
     title:str=Field(default="",max_length=200)
     source_type:Literal["exam","textbook","handout","other"]="other"
@@ -1653,10 +1655,10 @@ def bind_intake_source(id:str,body:IntakeSourceBind,db:Session=Depends(get_db),u
         source=bank.active_source(db,body.source_id,True)
     else:
         if not body.title.strip():raise HTTPException(422,"请填写实际来源资料名称")
-        data=bank.clean(bank.Draft(kind="source",title=body.title,content=body.title,subject="" if body.source_type=="exam" else d.subject,source_type=body.source_type,cohort_year=body.year,edition=body.edition,exam_type=body.exam_type),db)
+        data=bank.clean(bank.Draft(kind="source",title=body.title,content=body.title,subject=body.subject or ("" if body.source_type=="exam" else d.subject),source_type=body.source_type,cohort_year=body.year,edition=body.edition,exam_type=body.exam_type),db)
         bank.guard_source_identity(db,data)
         source=Resource(id=str(uuid4()),code=bank.new_code(db,"source"),**data,revision=1,sources_revision=1,archived=False,created_at=now(),updated_at=now())
-        db.add(source);db.flush();bank.snapshot(db,source)
+        db.add(source);db.flush();bank.save_source_metadata(db,source,body.catalog);bank.snapshot(db,source)
     d.source_id=source.id;d.revision+=1;d.updated_at=now()
     state={}
     # Carry only AI-approved blocks that are still byte-for-byte equivalent to their approved content.
