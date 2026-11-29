@@ -155,6 +155,8 @@ class SourceCatalogDetail(Base):
     subjects: Mapped[list] = mapped_column(JSON,default=list,server_default="[]")
     author: Mapped[str] = mapped_column(String(180),default="",server_default="")
     publisher: Mapped[str] = mapped_column(String(180),default="",server_default="")
+    volume: Mapped[str] = mapped_column(String(60),default="",server_default="")
+    source_url: Mapped[str] = mapped_column(String(1000),default="",server_default="")
     intake_status: Mapped[str] = mapped_column(String(20),default="unknown",server_default="unknown")
     revision: Mapped[int] = mapped_column(Integer,default=1,server_default="1")
     updated_at: Mapped[int] = mapped_column(BigInteger)

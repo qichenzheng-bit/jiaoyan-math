@@ -25,6 +25,24 @@ router=APIRouter(prefix="/resources",tags=["resources"],dependencies=[Depends(cu
 Kind=Literal["question","knowledge","source"]
 SOURCE_TYPES=["textbook","exam","handout","other"]
 AUTHORITY_TIERS=["","official_exam","core_textbook","internal_handout","mock_practice"]
+class SourceMetadata(BaseModel):
+    category:str=Field(default="",max_length=60)
+    institution:str=Field(default="",max_length=120)
+    subject_code:str=Field(default="",max_length=40)
+    author:str=Field(default="",max_length=180)
+    publisher:str=Field(default="",max_length=180)
+    volume:str=Field(default="",max_length=60)
+    source_url:str=Field(default="",max_length=1000)
+
+def save_source_metadata(db,row,body):
+    if body is None:return
+    d=db.get(SourceCatalogDetail,row.id)
+    if d is None:
+        d=SourceCatalogDetail(source_id=row.id,revision=0,subjects=[],updated_at=now());db.add(d)
+    for k,v in body.model_dump().items():setattr(d,k,v.strip())
+    if row.subject:d.subjects=list(dict.fromkeys([row.subject,*(d.subjects or [])]))
+    d.revision+=1;d.updated_at=now()
+
 class Draft(BaseModel):
     kind:Kind
     title:str=Field(min_length=1,max_length=200)
@@ -51,12 +69,13 @@ class Draft(BaseModel):
     dedup_override:bool=False
     dedup_reason:str=Field(default="",max_length=200)
     question_data:QuestionData|None=None
+    catalog:SourceMetadata|None=None
     @model_validator(mode="before")
     @classmethod
     def structure(cls,value):return normalize_payload(value)
 
 def clean(body,db):
-    d=body.model_dump(exclude={"revision"})
+    d=body.model_dump(exclude={"revision","catalog"})
     d["difficulty"]=body.difficulty or ""
     for key in ("title","content"):
         if not d[key].strip(): raise HTTPException(422,"标题和内容不能为空")
@@ -191,16 +210,23 @@ def question_list_summaries(db,rows,data):
         item["bank_summary"]={"source_count":len(sources[r.id]),"source_title":titles.get(r.source_id) or next((titles[s] for s in sorted(sources[r.id]) if s in titles),""),"method_count":count,"has_answer":bool(r.answer.strip()),"has_solution":bool(r.solution.strip())}
 
 @router.get("")
-def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),chapter:str=Query("",max_length=120),question_type:str=Query("",max_length=20),unit_type:str=Query("",max_length=24),exam_type:str=Query("",max_length=80),source_type:str=Query("",max_length=16),authority_tier:str=Query("",max_length=24),difficulty:str=Query("",max_length=16),source_id:str=Query("",max_length=36),knowledge_id:str=Query("",max_length=36),source_ids:list[str]|None=Query(None),knowledge_ids:list[str]|None=Query(None),origin_type:str=Query("",max_length=16),origin_chapter:str=Query("",max_length=120),include_related:bool=False,video_state:Literal['made','unmade']|None=None,usage_state:Literal['used','unused']|None=None,archived:bool=False,limit:int=Query(30,ge=1,le=100),offset:int=Query(0,ge=0),bank_summary:bool=False,origin_exam:str=Query("",max_length=80),origin_authority:str=Query("",max_length=24),origin_edition:str=Query("",max_length=60),year_from:int|None=Query(None,ge=1900,le=2200),year_to:int|None=Query(None,ge=1900,le=2200),original_number:str=Query("",max_length=40),original_page:int|None=Query(None,ge=1),knowledge_mode:Literal["any","all"]="any",method_name:str=Query("",max_length=60),integrity:Literal["complete","missing_answer","missing_solution","ambiguous"]|None=None,method_state:Literal["single","multi","pending","review","failed","confirmed"]|None=None,source_count:Literal["none","single","multiple"]|None=None,sort:Literal["updated","created","year","number","difficulty","sources"]="updated",selection_only:bool=False,compact:bool=False,catalog_institution:str=Query('',max_length=120),catalog_category:str=Query('',max_length=60),catalog_code:str=Query('',max_length=40),catalog_year:str=Query('',max_length=12),chapter_tree:bool=False,db:Session=Depends(get_db)):
+def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),chapter:str=Query("",max_length=120),question_type:str=Query("",max_length=20),unit_type:str=Query("",max_length=24),exam_type:str=Query("",max_length=80),source_type:str=Query("",max_length=16),authority_tier:str=Query("",max_length=24),difficulty:str=Query("",max_length=16),source_id:str=Query("",max_length=36),knowledge_id:str=Query("",max_length=36),source_ids:list[str]|None=Query(None),knowledge_ids:list[str]|None=Query(None),origin_type:str=Query("",max_length=16),origin_chapter:str=Query("",max_length=120),include_related:bool=False,video_state:Literal['made','unmade']|None=None,usage_state:Literal['used','unused']|None=None,archived:bool=False,limit:int=Query(30,ge=1,le=100),offset:int=Query(0,ge=0),bank_summary:bool=False,origin_exam:str=Query("",max_length=80),origin_authority:str=Query("",max_length=24),origin_edition:str=Query("",max_length=60),year_from:int|None=Query(None,ge=1900,le=2200),year_to:int|None=Query(None,ge=1900,le=2200),original_number:str=Query("",max_length=40),original_page:int|None=Query(None,ge=1),knowledge_mode:Literal["any","all"]="any",method_name:str=Query("",max_length=60),integrity:Literal["complete","missing_answer","missing_solution","ambiguous"]|None=None,method_state:Literal["single","multi","pending","review","failed","confirmed"]|None=None,source_count:Literal["none","single","multiple"]|None=None,sort:Literal["updated","created","year","number","difficulty","sources"]="updated",selection_only:bool=False,compact:bool=False,catalog_institution:str=Query('',max_length=120),catalog_category:str=Query('',max_length=60),catalog_code:str=Query('',max_length=40),catalog_year:str=Query('',max_length=12),catalog_type:str=Query('',max_length=16),catalog_exam:str=Query('',max_length=80),catalog_name:str=Query('',max_length=200),catalog_author:str=Query('',max_length=180),catalog_publisher:str=Query('',max_length=180),catalog_edition:str=Query('',max_length=60),catalog_volume:str=Query('',max_length=60),chapter_tree:bool=False,db:Session=Depends(get_db)):
     filters=[TeachingResource.archived==archived]
     if kind: filters.append(TeachingResource.kind==kind)
     if subject:
         normal=normalize_subject(subject)
         filters.append(or_(TeachingResource.subject==normal,TeachingResource.id.in_(select(SourceCatalogDetail.source_id).where(cast(SourceCatalogDetail.subjects,JSONB).contains([normal])))) if kind=="source" else TeachingResource.subject==normal)
-    if kind=="source":
-        for field,val in (("institution",catalog_institution),("category",catalog_category),("subject_code",catalog_code)):
-            if val:filters.append(TeachingResource.id.in_(select(SourceCatalogDetail.source_id).where(getattr(SourceCatalogDetail,field).contains(val.strip(),autoescape=True))))
-        if catalog_year:filters.append(TeachingResource.cohort_year==catalog_year.strip())
+    def catalog_constraints(S):
+        result=[]
+        for field,val in (("institution",catalog_institution),("category",catalog_category),("subject_code",catalog_code),("author",catalog_author),("publisher",catalog_publisher),("volume",catalog_volume)):
+            if val.strip():result.append(S.id.in_(select(SourceCatalogDetail.source_id).where(getattr(SourceCatalogDetail,field).contains(val.strip(),autoescape=True))))
+        for field,val in (("cohort_year",catalog_year),("source_type",catalog_type),("exam_type",catalog_exam)):
+            if val.strip():result.append(getattr(S,field)==val.strip())
+        for field,val in (("title",catalog_name),("edition",catalog_edition)):
+            if val.strip():result.append(getattr(S,field).contains(val.strip(),autoescape=True))
+        return result
+    catalog_requested=any((catalog_institution,catalog_category,catalog_code,catalog_year,catalog_type,catalog_exam,catalog_name,catalog_author,catalog_publisher,catalog_edition,catalog_volume))
+    if kind=="source":filters.extend(catalog_constraints(TeachingResource))
     for key,value in (("chapter",chapter),("question_type",question_type),("unit_type",unit_type),("exam_type",exam_type),("source_type",source_type),("authority_tier",authority_tier)):
         if key=="question_type" and value=="综合题":
             filters.append(TeachingResource.question_type.in_(("综合题","解答题","计算题","证明题")))
@@ -212,10 +238,11 @@ def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),ch
     bank_query=kind=="question" and bank_summary
     if source_id and not bank_query: filters.append(or_(TeachingResource.source_id==source_id,TeachingResource.id.in_(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==source_id))))
     if knowledge_id: filters.append(TeachingResource.id.in_(select(ResourceKnowledgeLink.resource_id).where(ResourceKnowledgeLink.knowledge_id==knowledge_id)))
-    if not bank_query and (source_ids or origin_type or origin_chapter):
+    if kind!="source" and not bank_query and (source_ids or origin_type or origin_chapter or catalog_requested):
         sources=select(TeachingResource.id).where(TeachingResource.kind=="source",TeachingResource.archived==False)
         if source_ids:sources=sources.where(TeachingResource.id.in_(source_ids[:100]))
         if origin_type:sources=sources.where(TeachingResource.source_type==origin_type)
+        sources=sources.where(*catalog_constraints(TeachingResource))
         links=select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id.in_(sources))
         if origin_chapter:links=links.where(ResourceSourceLink.chapter==origin_chapter)
         filters.append(TeachingResource.id.in_(links) if origin_chapter else or_(TeachingResource.source_id.in_(sources),TeachingResource.id.in_(links)))
@@ -223,7 +250,7 @@ def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),ch
     if bank_query:
         R=TeachingResource;S=aliased(R);L=ResourceSourceLink
         # Same source identity for all origin attributes; no cross-source mixing.
-        source_filters=[S.kind=="source",S.archived==False]
+        source_filters=[S.kind=="source",S.archived==False,*catalog_constraints(S)]
         if source_id:source_filters.append(S.id==source_id)
         if source_ids:source_filters.append(S.id.in_(source_ids[:100]))
         for attr,val in (("source_type",origin_type),("exam_type",origin_exam),("authority_tier",origin_authority),("edition",origin_edition)):
@@ -231,7 +258,7 @@ def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),ch
         if year_from or year_to:source_filters.append(S.cohort_year.op("~")(r"^[0-9]{4}$"))
         if year_from:source_filters.append(S.cohort_year>=str(year_from))
         if year_to:source_filters.append(S.cohort_year<=str(year_to))
-        origin_requested=bool(source_id or source_ids or origin_type or origin_exam or origin_authority or origin_edition or year_from or year_to or origin_chapter or original_number or original_page)
+        origin_requested=bool(catalog_requested or source_id or source_ids or origin_type or origin_exam or origin_authority or origin_edition or year_from or year_to or origin_chapter or original_number or original_page)
         position_requested=bool(origin_chapter or original_number or original_page)
         # Preserve individual occurrence identity. A page and number must belong to the same occurrence.
         occ=func.jsonb_array_elements(cast(L.occurrences,JSONB)).table_valued("value").alias("occ")
@@ -348,6 +375,7 @@ def create(body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)
     primary=d.pop("source_id")
     row=TeachingResource(id=str(uuid4()),code=new_code(db,body.kind),**d,source_id=None,revision=1,sources_revision=1,archived=False,created_at=now(),updated_at=now())
     db.add(row);db.flush()
+    if row.kind=="source":save_source_metadata(db,row,body.catalog)
     if primary: change_primary(db,row,primary)
     if row.kind in ("question","knowledge") and row.tags:sync_knowledge_names(db,row,row.tags)
     enqueue_recommendation(db,row,user.id)
@@ -619,6 +647,7 @@ def update(id:str,body:Draft,db:Session=Depends(get_db),user:User=Depends(curren
     if body.difficulty is None:d.pop("difficulty",None)
     for k,v in d.items(): setattr(row,k,v)
     if row.source_id!=primary: change_primary(db,row,primary)
+    if row.kind=="source":save_source_metadata(db,row,body.catalog)
     # Recorded knowledge edits are independent from existing graph mappings.
     row.revision+=1;row.updated_at=now()
     if row.kind=="question" and (row.solution!=before["solution"] or row.answer!=before["answer"] or row.content!=before["content"]):

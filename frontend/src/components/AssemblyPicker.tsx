@@ -3,6 +3,7 @@ import {api} from '../auth'
 import {MathText} from './MathText'
 import {ResourceMultiSelect,ResourceExcerpt,ResourceSections,ResourcePagination,appendResourceFilters,type ResourceEntry} from './ResourceComponents'
 import {Icon} from './Icon'
+import {SourceFilterFields,emptySourceFilters} from './SourceAttributes'
 import {WorkspaceFeedback} from './WorkspaceFeedback'
 import {confirmAction} from './WorkspaceConfirm'
 import {useWorkspaceBack,useWorkspaceGuard} from './WorkspaceNavigation'
@@ -15,17 +16,18 @@ type Item=R&{knowledge_points?:{id:string;name:string}[]}
 const size=20,names={paper:'试卷',handout:'讲义',textbook:'教材'}
 export default function AssemblyPicker({kind,subjects,existing,occupied,append,busy,onConfirm,onCancel,replaceKind}:{kind:Kind;subjects:string[];existing:string[];occupied:number;append:boolean;replaceKind?:'question'|'knowledge';busy:boolean;onConfirm:(items:R[],title:string)=>void;onCancel?:()=>void}){
  const [bank,setBank]=useState<'question'|'knowledge'>(replaceKind??'question'),[q,setQ]=useState(''),[subject,setSubject]=useState(''),[type,setType]=useState(''),[difficulty,setDifficulty]=useState(''),[chapter,setChapter]=useState(''),[origin,setOrigin]=useState(''),[originChapter,setOriginChapter]=useState(''),[sources,setSources]=useState<Entry[]>([]),[points,setPoints]=useState<Entry[]>([]),[related,setRelated]=useState(false),[video,setVideo]=useState(''),[usage,setUsage]=useState(''),[unit,setUnit]=useState(''),[advanced,setAdvanced]=useState(false),[chapters,setChapters]=useState<string[]>([]),[page,setPage]=useState(0),[items,setItems]=useState<Item[]>([]),[total,setTotal]=useState(0),[cart,setCart]=useState<Item[]>([]),[title,setTitle]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0),[active,setActive]=useState<Item>(),[pinned,setPinned]=useState(false),[showCart,setShowCart]=useState(false),[sourceInfo,setSourceInfo]=useState<unknown[]>([]),[sourceError,setSourceError]=useState(''),[position,setPosition]=useState({left:0,top:0})
+ const [criteria,setCriteria]=useState(emptySourceFilters)
  const hoverTimer=useRef<number|undefined>(undefined),closeTimer=useRef<number|undefined>(undefined)
  const hasFilters=Boolean(q||subject||chapter||origin||originChapter||sources.length||points.length||usage||(bank==='question'?(type||difficulty||video):unit))
  const available=replaceKind?1:Math.max(0,200-occupied),selected=new Set(cart.map(r=>r.id)),included=new Set(existing)
  useEffect(()=>{const ctl=new AbortController();setLoading(true);setError('');setItems([]);setTotal(0);setActive(undefined);setPinned(false)
-  const query=new URLSearchParams({kind:bank,q,subject,chapter,limit:String(size),offset:String(page*size)})
+  const query=new URLSearchParams({kind:bank,q,subject,chapter,limit:String(size),offset:String(page*size),...criteria})
   if(bank==='question'){if(type)query.set('question_type',type);if(difficulty)query.set('difficulty',difficulty);if(video)query.set('video_state',video)}else if(unit)query.set('unit_type',unit)
   if(origin)query.set('origin_type',origin);if(originChapter)query.set('origin_chapter',originChapter);if(usage)query.set('usage_state',usage)
   appendResourceFilters(query,sources,points,related)
   const timer=window.setTimeout(()=>api<{items:Item[];total:number}>('/resources?'+query,{signal:ctl.signal}).then(r=>{if(!ctl.signal.aborted){setItems(r.items);setTotal(r.total)}}).catch(e=>{if(!ctl.signal.aborted)setError(e.message||'资源读取失败')}).finally(()=>{if(!ctl.signal.aborted)setLoading(false)}),180)
   return()=>{window.clearTimeout(timer);ctl.abort()}
- },[bank,q,subject,type,difficulty,chapter,origin,originChapter,sources,points,related,video,usage,unit,page,retry])
+ },[bank,q,subject,type,difficulty,chapter,origin,originChapter,sources,points,related,video,usage,unit,page,retry,criteria])
  useEffect(()=>{const c=new AbortController();api<{chapter:string}[]>('/resources/chapters?kind='+bank+'&subject='+encodeURIComponent(subject),{signal:c.signal}).then(r=>{if(!c.signal.aborted)setChapters(Array.isArray(r)?[...new Set(r.map(x=>x.chapter).filter(Boolean))]:[])}).catch(()=>{});return()=>c.abort()},[bank,subject])
  useEffect(()=>{if(!active)return;const c=new AbortController();setSourceInfo([]);setSourceError('');api<{items:unknown[]}>('/resources/'+active.id+'/sources',{signal:c.signal}).then(r=>{if(!c.signal.aborted)setSourceInfo(Array.isArray(r.items)?r.items:[])}).catch(e=>{if(!c.signal.aborted)setSourceError(e.message)});return()=>c.abort()},[active?.id])
  useEffect(()=>{const listener=(e:KeyboardEvent)=>{if(e.key==='Escape'){setActive(undefined);setPinned(false);setShowCart(false)}};window.addEventListener('keydown',listener);return()=>{window.removeEventListener('keydown',listener);window.clearTimeout(hoverTimer.current);window.clearTimeout(closeTimer.current)}},[])
@@ -50,7 +52,8 @@ export default function AssemblyPicker({kind,subjects,existing,occupied,append,b
  {bank==='question'?<>{choose('题型',type,setType,opts(['选择题','单选题','多选题','填空题','综合题']))}{choose('难度',difficulty,setDifficulty,opts(['简单','中等','困难']))}</>:choose('知识单元类型',unit,setUnit,opts(['定义','定理','公式','性质','推论','方法']))}
  </div>
  {advanced&&<div className="assembly-advanced"><div className="assembly-advanced-heading"><strong>高级筛选</strong><button onClick={()=>setAdvanced(false)}>收起</button></div>
- {choose('来源类型',origin,v=>{setOrigin(v);setSources([])},[{v:'textbook',t:'教材'},{v:'handout',t:'讲义'},{v:'exam',t:'试卷'},{v:'other',t:'其他'}])}
+ {choose('来源类型',origin,v=>{setOrigin(v);setCriteria(emptySourceFilters);setSources([])},[{v:'textbook',t:'教材'},{v:'handout',t:'讲义'},{v:'exam',t:'试卷'},{v:'other',t:'其他'}])}
+ <SourceFilterFields value={criteria} fixedType={origin} onChange={v=>{setCriteria(v);setPage(0)}}/>
  <ResourceMultiSelect label="具体来源" path={'/resources?kind=source&source_type='+origin} chosen={sources} setChosen={v=>{setSources(v);setPage(0)}}/>
  <input aria-label="来源章节" placeholder="原资料章节（精确名称）" value={originChapter} onChange={e=>{setOriginChapter(e.target.value);setPage(0)}}/>
  <ResourceMultiSelect label="知识标签" path={'/knowledge/points?subject='+encodeURIComponent(subject)} chosen={points} setChosen={v=>{setPoints(v);setPage(0)}}/>

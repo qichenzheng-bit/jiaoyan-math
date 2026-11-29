@@ -19,6 +19,14 @@ from app.api.resources import existing, admin_lock
 router=APIRouter(prefix="/source-catalog",tags=["source-catalog"],dependencies=[Depends(current_user)])
 class Draft(BaseModel):
     revision:int=Field(ge=0)
+    resource_revision:int|None=Field(default=None,ge=1)
+    title:str|None=Field(default=None,min_length=1,max_length=200)
+    source_type:Literal["exam","textbook","handout","other"]|None=None
+    year:str|None=Field(default=None,max_length=12)
+    exam_type:str|None=Field(default=None,max_length=80)
+    edition:str|None=Field(default=None,max_length=60)
+    volume:str=Field(default="",max_length=60)
+    source_url:str=Field(default="",max_length=1000)
     category:str=Field(default="",max_length=60)
     institution:str=Field(default="",max_length=120)
     subject_code:str=Field(default="",max_length=40)
@@ -35,10 +43,10 @@ def source(db,id,lock=False):
 def info(r,d):
     # Legacy data are preserved and only confirmed metadata are exposed.
     base={"source_id":r.id,"title":r.title,"code":r.code,"source_type":r.source_type,
-          "year":r.cohort_year,"exam_type":r.exam_type,"edition":r.edition,"series_key":r.series_key,"archived":r.archived}
+          "year":r.cohort_year,"exam_type":r.exam_type,"edition":r.edition,"series_key":r.series_key,"archived":r.archived,"resource_revision":r.revision}
     if d is None:
-        return {**base,"revision":0,"category":"","institution":"","subject_code":"","subjects":[r.subject] if r.subject else [],"author":"","publisher":"","intake_status":"unknown","updated_at":None}
-    return {**base,**{k:getattr(d,k) for k in ("revision","category","institution","subject_code","subjects","author","publisher","intake_status","updated_at")}}
+        return {**base,"revision":0,"category":"","institution":"","subject_code":"","subjects":[r.subject] if r.subject else [],"author":"","publisher":"","volume":"","source_url":"","intake_status":"unknown","updated_at":None}
+    return {**base,**{k:getattr(d,k) for k in ("revision","category","institution","subject_code","subjects","author","publisher","volume","source_url","intake_status","updated_at")}}
 
 @router.get("/sources")
 def listing(q:str=Query("",max_length=200),institutions:list[str]|None=Query(None),categories:list[str]|None=Query(None),
@@ -74,7 +82,19 @@ def update(id:str,body:Draft,db:Session=Depends(get_db),user:User=Depends(curren
     before=info(r,d)
     if before["revision"]!=body.revision:raise HTTPException(409,"来源属性版本已变化，请重新读取")
     if any(len(s.strip())>40 for s in body.subjects):raise HTTPException(422,"学科名称过长")
-    values=body.model_dump(exclude={"revision"})
+    from app.api import resources as bank
+    if body.resource_revision is not None:
+        if body.resource_revision!=r.revision:raise HTTPException(409,"来源已修改，请刷新")
+        values_core={"title":body.title,"source_type":body.source_type,"cohort_year":body.year,"exam_type":body.exam_type,"edition":body.edition}
+        data=bank.view(r)
+        data.update({k:v for k,v in values_core.items() if v is not None})
+        if body.subjects:data["subject"]=body.subjects[0]
+        if r.content==r.title and body.title:data["content"]=body.title
+        cleaned=bank.clean(bank.Draft.model_validate(data),db)
+        bank.guard_source_identity(db,cleaned,id)
+        for k,v in cleaned.items():setattr(r,k,v)
+        r.revision+=1;r.updated_at=now();bank.snapshot(db,r)
+    values=body.model_dump(exclude={"revision","resource_revision","title","source_type","year","exam_type","edition"})
     values={k:v.strip() if isinstance(v,str) else v for k,v in values.items()}
     values["subjects"]=list(dict.fromkeys(normalize_subject(s) for s in body.subjects if s.strip()))
     if d is None:

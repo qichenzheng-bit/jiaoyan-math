@@ -601,6 +601,7 @@ class SetupRequest(BaseModel):
     author:str=Field(default="",max_length=200)
     volume:str=Field(default="",max_length=60)
     origin:str=Field(default="",max_length=1000)
+    catalog:bank.SourceMetadata|None=None
 
 @router.post("/setup",dependencies=[Depends(require_origin)])
 def setup(body:SetupRequest,db:Session=Depends(get_db),user:User=Depends(current_user)):
@@ -610,10 +611,10 @@ def setup(body:SetupRequest,db:Session=Depends(get_db),user:User=Depends(current
     if body.existing_source_id:
         s=bank.active_source(db,body.existing_source_id,True)
     else:
-        data=bank.clean(bank.Draft(kind="source",title=body.title,subject='' if body.source_type=='exam' else body.subject,content=text,source_type=body.source_type,exam_type=body.exam_type,cohort_year=body.year,edition=" ".join(x for x in (body.edition,body.volume) if x.strip())[:60]),db)
+        data=bank.clean(bank.Draft(kind="source",title=body.title,subject=body.subject,content=text,source_type=body.source_type,exam_type=body.exam_type,cohort_year=body.year,edition=" ".join(x for x in (body.edition,body.volume) if x.strip())[:60]),db)
         bank.guard_source_identity(db,data)
         s=Resource(id=str(uuid4()),code=bank.new_code(db,"source"),**data,revision=1,sources_revision=1,archived=False,created_at=now(),updated_at=now())
-        db.add(s);db.flush();bank.snapshot(db,s)
+        db.add(s);db.flush();bank.save_source_metadata(db,s,body.catalog);bank.snapshot(db,s)
     blocks=[Block(uid=str(uuid4()),kind="text",content=body.intro).model_dump()] if body.intro.strip() else []
     d=Doc(id=str(uuid4()),title=body.title.strip(),kind="intake",subject="" if s.source_type=="exam" else normalize_subject(body.subject),source_id=s.id,blocks=blocks,revision=1,archived=False,created_at=now(),updated_at=now())
     db.add(d);db.flush();references(db,d);audit(db,"document.setup",user.id);db.commit();return public(d)
