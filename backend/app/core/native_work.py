@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import select
 from app.api import qoder, workspaces as w, intelligence as ai, video
 from app.core import ai_tools
-from app.core.ai_preferences import work_context
 from app.core.security import now, audit
 from app.models import WorkMaterial, WorkBatch, IntakeImport, IntakeJob
 from app.services import storage, material_vision, material_import, word_images
@@ -170,7 +169,7 @@ def native_system_prompt(db,user):
     skill=current_intake_skill()
     return (SYSTEM+"\n【当前发布版本的录入Skill：仅在数学资料识别、录入或审核任务中适用。"
             "独立Worker内置同名Skill若为旧版本，以这里的最新规则为准；不得覆盖工具权限及人工审核。】\n"
-            +skill+"\n【录入Skill结束】\n"+work_context(db,user))
+            +skill+"\n【录入Skill结束】\n仅使用当前任务及明确关联的本次聊天上下文。根据任务主动搜索真实业务资源，不搜索其他聊天或长期偏好。")
 
 def begin(db,s,body,user):
     from app.api import work_agent as wa
@@ -573,7 +572,6 @@ def complete_turn(r,answer):
     detail="原生Agent本轮结束；实际业务成果以工具记录为准"
     if failures:detail="本轮存在未确认成功的工具操作；已保留成功成果，可继续处理"
     if r.get("native_mirror_error"):detail+="；会话镜像写入异常"
-    if r.get("native_memory_flush")=="failed":detail+="；记忆保存未确认"
     r.update(state="failed" if failures else "done",native_answer=answer,detail=detail)
 
 def pending_amendments(r):
@@ -721,7 +719,7 @@ def tick(db,s,r,user):
             else:fail(db,s,r,"原生Agent任务已丢失；请核对已写入成果，避免重复操作")
         return
     if reply.get("native_session"):r["native_session"]=reply["native_session"]
-    for key in ("native_memory","native_memory_flush","native_mirror_error"):
+    for key in ("native_mirror_error",):
         if key in reply:r[key]=reply[key]
     if reply.get("answer"):r["native_answer"]=reply["answer"]
     if reply.get("state")=="running":

@@ -230,12 +230,13 @@ def test_native_session_mirror_rejects_path_traversal(tmp_path):
     store=scope["NativeSessionStore"](tmp_path/"mirror.sqlite3")
     with pytest.raises(ValueError):asyncio.run(store.append({"project_key":"p","session_id":"a","subpath":"../other"},[{"type":"x"}]))
 
-def test_native_sdk_waits_for_memory_and_store_drain():
+def test_native_sdk_disables_memory_and_preserves_session_store():
     import ast
     ast.parse(worker.SDK_AGENT_SCRIPT)
     assert "session_store=store" in worker.SDK_AGENT_SCRIPT
-    assert "await client.flush_memory()" in worker.SDK_AGENT_SCRIPT
-    assert "user_scope" in worker.SDK_AGENT_SCRIPT and '"user_scope":False' in worker.SDK_AGENT_SCRIPT
+    assert "await client.flush_memory()" not in worker.SDK_AGENT_SCRIPT
+    assert '{"memory":{}}' in worker.SDK_AGENT_SCRIPT
+    assert "Cross-session memory must be disabled" in worker.SDK_AGENT_SCRIPT
     assert "emit(final or" in worker.SDK_AGENT_SCRIPT
 
 

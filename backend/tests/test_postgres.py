@@ -1521,12 +1521,10 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
             assert actual["steps"][0]["tool"]=="question_search"
             assert actual["steps"][0]["result"]["total"]>=1
             assert len(auto_calls)==1 and len(replies)==1
-        memory=client.put("/api/ai-settings/memory",headers=origin,json={"revision":0,"items":[{"id":"test","scope":"work","text":"公式采用LaTeX"}]})
-        assert memory.status_code==200,memory.text
-        assert client.get("/api/ai-settings/memory").json()["items"][0]["text"]=="公式采用LaTeX"
-        prompt=client.put("/api/ai-settings/prompts/work",headers=origin,json={"revision":0,"text":"按知识点整理"})
-        assert prompt.status_code==200,prompt.text
-        assert client.put("/api/ai-settings/prompts/work",headers=origin,json={"revision":0,"text":"旧版本"}).status_code==409
+        assert client.get("/api/ai-settings/memory").status_code==404
+        assert client.put("/api/ai-settings/memory",headers=origin,json={}).status_code==404
+        assert client.get("/api/ai-settings/prompts/work").status_code==404
+        assert client.put("/api/ai-settings/prompts/work",headers=origin,json={}).status_code==404
         with session_factory()() as db:
             u=db.get(User,1)
             created=ai_tools.execute("selection_create",{"body":{"title":"AI实际组卷","kind":"paper","resource_ids":[seed["id"]],"scores":[10],"total_score":10}},db,u)

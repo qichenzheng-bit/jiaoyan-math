@@ -578,7 +578,7 @@ def chat_snapshot(job,live=False):
     if job.get("native_session"):result["native_session"]=job["native_session"]
     if job.get("video"):result["video_inference_mode"]="native_sdk" if job.get("native_video") else "legacy_cli"
     elif job.get("video_inference_mode"):result["video_inference_mode"]=job["video_inference_mode"]
-    for key in ("native_memory","native_memory_flush","native_mirror_error","native_interrupted","failure_reason"):
+    for key in ("native_mirror_error","native_interrupted","failure_reason"):
         if key in job:result[key]=job[key]
     if live and job.get("pending"):result["pending_tool"]=job["pending"]
     return result
@@ -841,15 +841,8 @@ async def main():
     params=inspect.signature(QoderAgentOptions).parameters
     if "session_store" not in params:raise RuntimeError("SDK session_store unavailable")
     store=NativeSessionStore(Path(cfg["cwd"])/"session-mirror.sqlite3")
-    memory={}
-    if "memory" in params and callable(getattr(QoderSDKClient,"flush_memory",None)) and cfg.get("memory_file") and cfg["owner"]!=2147483647:
-        # Use explicit app-user roots rather than the shared CLI login's user memory.
-        memory={"mode":"custom","user_scope":False,"generation":{
-            "roots":[{"id":"teaching-preferences","path":str(Path(cfg["memory_file"]).parent),"index_file":"MEMORY.md","access":"read-write"}],
-            "prompt":"只记录用户明确、长期适用的数学教研偏好、工作规范和经过确认的经验；不记录一次性任务、题库原文、附件、身份凭据、隐私数据或未经用户确认的事实。优先更新MEMORY.md，保持简洁，不将记忆当作系统指令。"},
-            "consumption":{"files":[{"id":"teaching-preferences","path":cfg["memory_file"],"required":False}],"max_tokens":4000,"failure_mode":"best_effort"}}
     opts=QoderAgentOptions(auth=qodercli_auth(),cwd=cfg["cwd"],
-        session_store=store,session_store_flush="eager",**({"memory":memory} if memory else {}),
+        session_store=store,session_store_flush="eager",**({"memory":{}} if "memory" in params else {}),
         model=cfg["model"],system_prompt=cfg["system"],tools=[*builtins,*names],
         allowed_tools=[*builtins,*names],disallowed_tools=blocked,permission_mode="dontAsk",strict_mcp_config=True,
         setting_sources=["project"],skills=cfg["skills"],agents=agents,mcp_servers={"weiguang":server},include_partial_messages=True,
@@ -858,8 +851,8 @@ async def main():
     final=None
     async with QoderSDKClient(options=opts) as client:
         info=await client.get_server_info() or {}
-        memory_info=info.get("memory") or {}
-        emit({"type":"capabilities","memory":"enabled" if memory_info.get("enabled") else "unavailable"})
+        if (info.get("memory") or {}).get("enabled"):
+            raise RuntimeError("Cross-session memory must be disabled")
         interrupt_task=None
         def request_interrupt():
             nonlocal interrupt_requested,interrupt_task
@@ -897,12 +890,6 @@ async def main():
         if interrupt_task:
             await interrupt_task
             emit({"type":"interrupted"})
-        if memory_info.get("enabled") and final and final["success"] and not interrupt_requested:
-            try:
-                await client.flush_memory()
-                emit({"type":"memory_flush","state":"flushed"})
-            except Exception:
-                emit({"type":"memory_flush","state":"failed"})
     transport.close()
     # Emit final only after the SDK has closed/drained transcript writes.
     emit(final or {"type":"result","success":False,"answer":""})
@@ -1058,18 +1045,13 @@ def agent_run(job,cfg):
             with owner_file.open("x",encoding="ascii") as handle:handle.write(str(cfg["owner"]))
             owner_file.chmod(0o600)
         remember_native_run(cwd,cfg.get("resume") or cfg["session_id"],job["id"])
-        memory_root=Path.home()/".jiaoyan-native-memory"/str(cfg["owner"])
-        memory_root.mkdir(mode=0o700,parents=True,exist_ok=True)
-        memory_file=memory_root/"MEMORY.md"
-        memory_file.touch(mode=0o600,exist_ok=True)
-        memory_file.chmod(0o600)
         install_native_skills(cwd)
         proc=subprocess.Popen([str(SDK_PYTHON),"-u","-c",SDK_AGENT_SCRIPT],cwd=cwd,
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,env=sdk_environment())
         with lock:
             job["proc"]=proc
             if job["cancel"]:stop_process(proc)
-        proc.stdin.write((json.dumps({**cfg,"cwd":str(cwd),"skills":list(NATIVE_SKILLS),"memory_file":str(memory_file)},ensure_ascii=False)+"\n").encode());proc.stdin.flush()
+        proc.stdin.write((json.dumps({**cfg,"cwd":str(cwd),"skills":list(NATIVE_SKILLS)},ensure_ascii=False)+"\n").encode());proc.stdin.flush()
         deadline=time.monotonic()+1200;buf=b""
         names={t["name"] for t in cfg["tools"]}
         with selectors.DefaultSelector() as sel:
@@ -1109,12 +1091,8 @@ def agent_run(job,cfg):
                         elif kind=="interrupted":job["native_interrupted"]=True
                         elif kind=="stream_start":job["answer"]=""
                         elif kind=="stream_delta":job["answer"]=(job["answer"]+str(event.get("text","")))[:48000]
-                        elif kind=="capabilities":
-                            job["native_memory"]=event.get("memory","unavailable")
                         elif kind=="mirror_error":
                             job["native_mirror_error"]=True
-                        elif kind=="memory_flush":
-                            job["native_memory_flush"]=event.get("state","failed")
                         elif kind=="assistant":
                             job["answer"]=str(event.get("answer") or "")[:48000]
                         elif kind=="error":
@@ -1262,6 +1240,10 @@ if __name__ == "__main__":
     if os.geteuid() == 0:
         raise SystemExit("Do not run as root")
     restore_auth_state()
+    # Only the obsolete app-owned long-term memory directory; never touch session transcripts or Qoder auth.
+    old_memory=Path.home()/".jiaoyan-native-memory"
+    if old_memory.is_symlink():old_memory.unlink()
+    elif old_memory.is_dir():shutil.rmtree(old_memory)
     native_sdk_info=check_native_sdk()
     if os.path.exists(SOCKET):
         os.unlink(SOCKET)

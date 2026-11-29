@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.fields import FieldInfo
 
 from app.api import resources, knowledge, source_catalog, documents, settings, video, workspaces, bank_work, studio, qiandao, qoder, teaching_works
-from app.models import TeachingResource, StoredFile, ChatSession, ChatMessage, WorkSession
+from app.models import TeachingResource, StoredFile
 from app.services import material_import, material_vision, storage
 from sqlalchemy import select, func
 from app.core import ai_cover
@@ -169,21 +169,6 @@ def read_original(body: ReadOriginal, db, model="Auto", effort="default"):
     return {**result,"file_id":f.id,"name":f.name,"verified":False}
 
 
-class HistoryQuery(StrictBody):
-    q: str=Field(min_length=1,max_length=200)
-
-
-def history_search(body: HistoryQuery,db):
-    q=body.q.strip()
-    if not q:raise HTTPException(422,"请输入历史检索词")
-    sessions=list(db.scalars(select(ChatSession).where(ChatSession.title.contains(q,autoescape=True)|ChatSession.project.contains(q,autoescape=True)).order_by(ChatSession.updated_at.desc()).limit(10)))
-    messages=list(db.scalars(select(ChatMessage).where(ChatMessage.state=="done",ChatMessage.content.contains(q,autoescape=True)).order_by(ChatMessage.created_at.desc()).limit(15)))
-    work=list(db.scalars(select(WorkSession).where(WorkSession.title.contains(q,autoescape=True)).order_by(WorkSession.updated_at.desc()).limit(10)))
-    return {"sessions":[{"id":s.id,"title":s.title,"project":s.project} for s in sessions],
-            "messages":[{"id":m.id,"session_id":m.session_id,"role":m.role,"content":m.content[:1200]} for m in messages],
-            "work":[{"id":s.id,"title":s.title,"recent":[{"instruction":r.get("instruction"),"state":r.get("state"),"detail":r.get("detail")} for r in (s.agent_history or [])[-3:]]} for s in work]}
-
-
 class TextIntake(StrictBody):
     title: str=Field(min_length=1,max_length=200)
     subject: str=Field(default="",max_length=40)
@@ -271,7 +256,6 @@ register("source_questions", "读取指定来源的题目", bank_work.source_que
 register("source_statistics", "按来源、年份、院校等统计题目实际附带的知识标签", source_catalog.statistics, ("body",))
 register("original_search", "查询原始资料库与识别进度", workspaces.library, ("q","limit","offset"), fixed={"archived":False})
 register("original_read", "读取单页原图（AI视觉）或文本段；多页/试卷录入必须使用recognize流程", read_original, ("body",))
-register("history_search", "按关键词查询历史聊天及工作记录", history_search, ("body",))
 register("intake_text", "从用户提供的文字创建待人工审核的录入任务，不正式入库", intake_text, ("body",), write=True)
 register("intake_status", "查看录入任务实际状态", intake_status, ("id",))
 register("document_search", "查询教学资料", documents.listing, ("q","kind","limit","offset"), fixed={"archived":False})

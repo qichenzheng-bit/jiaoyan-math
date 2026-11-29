@@ -33,19 +33,17 @@ def test_bounded_results_and_prompt():
     from app.core import native_chat
     assert "selection_create" not in {t["name"] for t in native_chat.tools()}
 
-def test_preference_scope_and_history(monkeypatch):
-    values={}
+def test_no_cross_session_memory_or_prompt_settings():
     db=Mock()
     user=SimpleNamespace(id=1)
-    monkeypatch.setattr(ai_preferences,"read",lambda db,k,default:values.get(k,default))
-    monkeypatch.setattr(ai_preferences,"save",lambda db,k,data:values.__setitem__(k,data))
-    ai_preferences.set_memory(db,user,ai_preferences.MemoryUpdate(revision=0,items=[{"id":"x","text":"公式使用LaTeX","scope":"work"},{"id":"y","text":"仅聊天","scope":"chat"}]))
-    for i in range(4):
-        ai_preferences.set_prompt(db,user,"work",ai_preferences.PromptUpdate(revision=i,text=str(i)))
-    assert "公式使用LaTeX" in ai_preferences.context(db,user,"work")
-    assert "仅聊天" not in ai_preferences.context(db,user,"work")
-    assert len(ai_preferences.prompt(db,user,"work")["history"])==2
-    with pytest.raises(HTTPException):ai_preferences.set_prompt(db,user,"work",ai_preferences.PromptUpdate(revision=0,text="old"))
+    assert ai_preferences.context(db,user,"work")==""
+    assert ai_preferences.work_context(db,user)==""
+    assert ai_preferences.video_supplement(db,user)["text"]==""
+    db.get.assert_not_called()
+    for mode in ("chat","work"):
+        names={t["name"] for t in ai_tools.catalogue(mode)}
+        assert "history_search" not in names
+        assert {"question_search","knowledge_search","source_search","original_search"} <= names
 
 def test_cover_draft_is_editable_and_rejects_unsafe_layers():
     from app.core.ai_cover import CoverDraft,build
