@@ -681,6 +681,14 @@ with sync_playwright() as p:
                     finally:
                         video_test_enabled=False
                         video_jobs.clear()
+                if name=="03-graph":
+                    expect(page.get_by_role("button",name="树状目录",exact=True)).to_have_attribute("aria-pressed","true")
+                    expect(page.locator(".library-tree-row").first).to_be_visible()
+                    page.get_by_role("button",name="展开 微积分",exact=True).click()
+                    expect(page.locator(".library-tree-label").filter(has_text="一元函数微分学")).to_be_visible()
+                    page.get_by_role("button",name="思维导图",exact=True).click()
+                    expect(page.locator(".mindmap-canvas svg")).to_be_visible()
+                    assert page.locator(".mindmap-canvas svg [data-mind-node]").count()>1
                 if name=="02-bank":
                     page.get_by_role("button",name="高级筛选").click()
                     expect(page.get_by_label("章节",exact=True)).to_be_visible()

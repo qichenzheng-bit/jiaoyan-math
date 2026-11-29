@@ -142,11 +142,31 @@ def create(body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)
 def update(id:str,body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)):
     admin_lock(db,user);p=point(db,id)
     if p.revision!=body.revision or p.status=="replaced":raise HTTPException(409,"知识标签版本冲突或已替换")
-    save(db,p,body);p.revision+=1;audit(db,"knowledge.update",user.id);db.commit();return public(db,p)
+    save(db,p,body)
+    if "parent_id" in body.model_fields_set:
+        rows=db.execute(select(Edge.source_id,Edge.target_id,Edge.relation_type)).all()
+        if body.parent_id:
+            parent=point(db,body.parent_id)
+            if parent.id==id or parent.status!="active" or parent.subject!=p.subject:raise HTTPException(422,"上级知识标签必须属于当前有效学科")
+            if would_cycle(rows,parent.id,id,"contains"):raise HTTPException(409,"该关系会形成循环")
+        db.execute(delete(Edge).where(Edge.target_id==id,Edge.relation_type=="contains"))
+        if body.parent_id:db.add(Edge(source_id=body.parent_id,target_id=id,relation_type="contains"))
+    p.revision+=1;audit(db,"knowledge.update",user.id);db.commit();return public(db,p)
+
+@router.delete("/points/{id}",dependencies=[Depends(require_origin)])
+def delete_point(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),user:User=Depends(current_user)):
+    admin_lock(db,user);p=point(db,id)
+    if p.revision!=revision:raise HTTPException(409,"知识标签版本变化，请刷新")
+    if db.scalar(select(Link.resource_id).where(Link.knowledge_id==id).limit(1)):raise HTTPException(409,"此标签已关联资源，请先解除关联")
+    if db.scalar(select(Edge.target_id).where(Edge.source_id==id,Edge.relation_type=="contains").limit(1)):raise HTTPException(409,"此标签含子标签，请先调整子标签父级")
+    if db.scalar(select(Point.id).where(Point.replaced_by_id==id).limit(1)):raise HTTPException(409,"此标签被历史替换关系引用")
+    db.execute(delete(Edge).where(or_(Edge.source_id==id,Edge.target_id==id)))
+    db.delete(p);audit(db,"knowledge.delete",user.id);db.commit();return {"deleted":True}
 @router.get("/relations")
-def relations(db:Session=Depends(get_db)):
-    rows=list(db.scalars(select(Edge).order_by(Edge.source_id,Edge.target_id,Edge.relation_type).limit(5001)))
-    return {"items":[edge_view(e) for e in rows[:5000]],"truncated":len(rows)>5000}
+def relations(limit:int=Query(5000,ge=1,le=5000),offset:int=Query(0,ge=0),db:Session=Depends(get_db)):
+    total=db.scalar(select(func.count()).select_from(Edge))
+    rows=list(db.scalars(select(Edge).order_by(Edge.source_id,Edge.target_id,Edge.relation_type).offset(offset).limit(limit)))
+    return {"items":[edge_view(e) for e in rows],"total":total,"truncated":offset+len(rows)<total}
 @router.post("/relations",dependencies=[Depends(require_origin)])
 def add_relation(body:Relation,db:Session=Depends(get_db),user:User=Depends(current_user)):
     admin_lock(db,user);a,b,t=body.source_id,body.target_id,body.relation_type
