@@ -1028,7 +1028,7 @@ with sync_playwright() as p:
                     visit(page,"/work?workspace=agent-work-demo",".phone-agent-trace")
                     expect(page.locator(".rich-reply table")).to_be_visible()
                     expect(page.locator(".phone-work-running-title .phone-work-spinner")).to_be_visible()
-                    expect(page.locator(".phone-agent-trace summary")).to_contain_text("等待 AI 返回下一步")
+                    expect(page.locator(".phone-agent-trace > summary")).to_contain_text("等待 AI 返回下一步")
                     expect(page.get_by_role("button",name="停止工作",exact=True)).to_have_count(1)
                     expect(page.get_by_role("button",name="发送给 AI",exact=True)).to_have_count(0)
                     expect(page.locator(".phone-agent-trace")).not_to_have_attribute("open","")

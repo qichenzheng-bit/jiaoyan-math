@@ -154,7 +154,7 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         kp=client.post("/api/knowledge/points",headers=origin,json={"name":"极限","subject":"高等数学","aliases":["limit"]})
         assert kp.status_code==200,kp.text
         k=kp.json()
-        other=client.post("/api/knowledge/points",headers=origin,json={"name":"函数极限","subject":"高等数学"}).json()
+        other=client.post("/api/knowledge/points",headers=origin,json={"name":"函数极限","subject":"高等数学","parent_id":k["id"]}).json()
         edge={"source_id":k["id"],"target_id":other["id"],"relation_type":"contains"}
         assert client.post("/api/knowledge/relations",headers=origin,json=edge).status_code==200
         assert client.post("/api/knowledge/relations",headers=origin,json={**edge,"source_id":other["id"],"target_id":k["id"]}).status_code==409
