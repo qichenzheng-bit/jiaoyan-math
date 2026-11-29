@@ -37,7 +37,7 @@ export default function TeachingWorks(){
  const [actionBusy,setActionBusy]=useState(false),[actionMessage,setActionMessage]=useState(''),[edit,setEdit]=useState<EditContext>()
  const [selected,setSelected]=useState<Work[]>([]),[multi,setMulti]=useState(false),[renaming,setRenaming]=useState(false),[newName,setNewName]=useState('')
  const scroll=useRef(0),returnScroll=useRef(false)
- const activeVersion=(tab==='related'?detail?.versions.find(v=>v.number===version):detail?.versions.find(v=>v.number===detail.current_version))??detail?.versions[0]
+ const activeVersion=detail?.versions.find(v=>v.number===detail.current_version)
  const detailReady=detail?.id===id
  useEffect(()=>{const c=new AbortController();api<string[]>('/teaching-works/subjects',{signal:c.signal}).then(v=>{if(!c.signal.aborted)setSubjects(v)}).catch(()=>{});return()=>c.abort()},[reload])
  useEffect(()=>{

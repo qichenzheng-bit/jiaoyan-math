@@ -63,7 +63,8 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
    if(c.signal.aborted)return
    const saved=remote.status==='fulfilled'?remote.value:null
    const lib=library.status==='fulfilled'?library.value:null
-   if(saved&&Number.isInteger(saved.revision)){setCloudRevision(saved.revision);setCloudLayout(saved.value?sanitizeLayout(saved.value):null);if(lib.revision>0){const list=lib.value.map(t=>({...t,layout:templateLayout(sanitizeLayout(t.layout))}));setTemplates(list);writeLocal('wg-layout-templates-v1',list)}}
+   if(saved&&Number.isInteger(saved.revision)){setCloudRevision(saved.revision);setCloudLayout(saved.value?sanitizeLayout(saved.value):null)}
+   if(lib&&Number.isInteger(lib.revision)&&Array.isArray(lib.value)){setTemplateRevision(lib.revision);if(lib.revision>0){const list=lib.value.map(t=>({...t,layout:templateLayout(sanitizeLayout(t.layout))}));setTemplates(list);writeLocal('wg-layout-templates-v1',list)}}
    const defaultTemplate=lib?.value?.find(t=>t.isDefault&&t.kind===data.kind)??lib?.value?.find(t=>t.isDefault&&t.kind==='all')??base
    const localValue=local?.value??stored
    const sameRevision=!!local&&local.baseRevision===(saved?.revision??null)
@@ -134,7 +135,12 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
    if(templateRevision!==null){
     const result=await api<Saved<LayoutTemplate[]>>('/settings/document-templates',{method:'PUT',body:JSON.stringify({revision:templateRevision,value:list})})
     if(routeRef.current!==key)return
-    setTemplateRevision(result.revision);setMessage(messageText+(templateRevision===null?(cached?'（保存在本浏览器）':'（本地保存失败）'):'到服务器。'))
+    setTemplateRevision(result.revision)
+   }
+   setTemplates(list)
+   const cached=writeLocal('wg-layout-templates-v1',list)
+   if(choose)setTemplateId(choose)
+   setTemplateName('');setMessage(messageText+(templateRevision===null?(cached?'（保存在本浏览器）':'（本地保存失败）'):'到服务器。'))
   }catch(e){if(routeRef.current===key)setMessage(e instanceof Error?e.message:'模板保存失败')}
   finally{if(routeRef.current===key)setCloudBusy(false)}
  }
