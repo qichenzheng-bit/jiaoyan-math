@@ -211,12 +211,15 @@ def run(ctx, state) -> None:
             job_log(db, job, "完成", "输出完毕（视频已生成，可预览、下载或微调）")
             db.commit()
         published_ok = True
-    except Exception:
+    except Exception as exc:
         # Preserve the original traceback in the private service journal before cleanup.
-        # The user-facing job error remains sanitized by the existing queue handler.
         logging.getLogger(__name__).exception(
             "Video render failed: job_id=%s lesson_id=%s", job_id, lesson_id
         )
+        # The pinned queue's failure_text does not recognize this FFmpeg error.
+        # Keep raw stderr private; display the actual failed stage in the task UI.
+        if isinstance(exc, EngineError) and str(exc).partition(":")[0] == "SPARSE_CAPTION_DIRECT_MUX_FAILED":
+            raise RuntimeError("视频最终合成失败：字幕、水印或音轨编码异常，请查看服务端日志后重试") from exc
         raise
     finally:
         # 清理中间 work 目录与失败任务的孤立大文件产物，避免磁盘膨胀。
