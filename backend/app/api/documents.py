@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from app.core.question_structure import QuestionData, normalize_payload, resolve
 from app.core.document_merge import merge_document, MergeConflict
-from sqlalchemy import select, delete, func, or_
+from sqlalchemy import select, delete, func, or_, cast, String
 from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import current_user, require_origin, now, audit
@@ -15,7 +15,7 @@ from app.core.solution_methods import normalize_subject, parse_methods, format_m
 from app.core.content_normalization import canonical_text, question_fingerprint
 from app.core import question_matching as matching
 from difflib import SequenceMatcher
-from app.models import TeachingDocument as Doc, DocumentResourceReference as Ref, TeachingResource as Resource, StoredFile, FileReference, User, IntakeJob, IntakeSupplement, DocumentAiEdit, DocumentRegistration, TeachingDocumentVersion, KnowledgePointCatalog, KnowledgeAlias, ResourceKnowledgeLink, ResourceSourceLink, Setting
+from app.models import TeachingDocument as Doc, DocumentResourceReference as Ref, TeachingResource as Resource, StoredFile, FileReference, User, IntakeJob, IntakeSupplement, DocumentAiEdit, DocumentRegistration, TeachingDocumentVersion, TeachingWork, TeachingWorkVersion, KnowledgePointCatalog, KnowledgeAlias, ResourceKnowledgeLink, ResourceSourceLink, Setting
 from app.services import storage
 from app.services.inline_images import image_ids,validate_images,protect_resource_images
 from app.api import resources as bank, qoder
@@ -219,13 +219,16 @@ def references(db,d):
     for id in existing-files:db.delete(db.get(FileReference,(id,"teaching_document",d.id)))
     for id in files-existing:storage.link_file(db,id,"teaching_document",d.id)
 @router.get("")
-def listing(q:str=Query("",max_length=200),archived:bool=False,kind:Literal["intake","handout","paper","textbook"]|None=None,source_id:str|None=Query(None,max_length=36),limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0),source_type:Literal["exam","textbook","handout","other"]|None=None,db:Session=Depends(get_db)):
+def listing(q:str=Query("",max_length=200),archived:bool=False,kind:Literal["intake","handout","paper","textbook"]|None=None,source_id:str|None=Query(None,max_length=36),limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0),source_type:Literal["exam","textbook","handout","other"]|None=None,production_state:Literal["","draft","completed"]="",db:Session=Depends(get_db)):
     stmt=select(Doc).where(Doc.archived==archived,Doc.parent_document_id.is_(None))
     if q.strip():stmt=stmt.where(Doc.title.contains(q.strip(),autoescape=True))
     if kind:stmt=stmt.where(Doc.kind==kind)
     if source_id:stmt=stmt.where(Doc.source_id==source_id)
     if source_type:stmt=stmt.where(Doc.source_id.in_(select(Resource.id).where(Resource.kind=="source",Resource.source_type==source_type)))
-    return {"items":[intake_summary(db,d) if d.kind=="intake" else summary(d) for d in db.scalars(stmt.order_by(Doc.updated_at.desc(),Doc.id).offset(offset).limit(limit))],"total":db.scalar(select(func.count()).select_from(stmt.subquery()))}
+    completed=select(TeachingWork.id).join(TeachingWorkVersion,(TeachingWorkVersion.work_id==TeachingWork.id)&(TeachingWorkVersion.number==TeachingWork.current_version)).where(TeachingWork.origin_scope=="doc",TeachingWork.origin_id==Doc.id,TeachingWork.current_version>0,TeachingWorkVersion.snapshot["doc"]["revision"].as_string()==cast(Doc.revision,String),TeachingWorkVersion.snapshot["edition"]["chapter"].as_string().is_(None)).correlate(Doc).exists()
+    if production_state:stmt=stmt.where(Doc.kind!="intake",completed if production_state=="completed" else ~completed)
+    rows=db.execute(stmt.add_columns(completed.label("completed")).order_by(Doc.updated_at.desc(),Doc.id).offset(offset).limit(limit))
+    return {"items":[intake_summary(db,d) if d.kind=="intake" else {**summary(d),"production_state":"completed" if done else "draft"} for d,done in rows],"total":db.scalar(select(func.count()).select_from(stmt.subquery()))}
 @router.post("",dependencies=[Depends(require_origin)])
 def create(body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)):
     bank.admin_lock(db,user)
