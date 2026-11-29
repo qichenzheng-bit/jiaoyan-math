@@ -48,6 +48,7 @@ import './styles/layout/persistent-work.css'
 import './styles/layout/responsive-guardrails.css'
 import './styles/layout/phone-workspace.css'
 import './math-content.css'
+import './styles/library-redesign.css'
 
 // Remove obsolete recovery caches from earlier V1 builds; no draft JSON export.
 try{for(const key of Object.keys(sessionStorage))if(key.startsWith('wg-doc-recovery:'))sessionStorage.removeItem(key)}catch{}
