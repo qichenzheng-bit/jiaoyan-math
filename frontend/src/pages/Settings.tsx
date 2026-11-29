@@ -2,7 +2,7 @@ import { useEffect,useState,type FormEvent } from 'react'
 import { api,PasswordSettings } from '../auth'
 import {Icon} from '../components/Icon'
 import {useWorkspaceBack,WorkspaceLink} from '../components/WorkspaceNavigation'
-const sections=[{id:'model',name:'AI 模型配置',description:'默认模型与推理强度',icon:'spark',to:'/qoder?tab=models'},{id:'ai-account',name:'AI 账号管理',description:'授权、额度及签到',icon:'user',to:'/qoder?tab=accounts'},{id:'appearance',name:'外观与显示',description:'系统名称与主题',icon:'settings'},{id:'account',name:'账号与安全',description:'登录密码',icon:'user'},{id:'storage',name:'数据与存储',description:'自动备份及存储检查',icon:'files'},{id:'about',name:'关于系统',description:'系统版本与运行状态',icon:'info'}] as const
+const sections=[{id:'model',name:'AI 模型配置',description:'默认模型与推理强度',icon:'spark',to:'/qoder?tab=models'},{id:'ai-account',name:'AI 账号管理',description:'授权、额度及签到',icon:'user',to:'/qoder?tab=accounts'},{id:'credits',name:'积分流水',description:'按业务查看 AI 实际消耗',icon:'info',to:'/qoder?tab=usage'},{id:'appearance',name:'外观与显示',description:'系统名称与主题',icon:'settings'},{id:'account',name:'账号与安全',description:'登录密码',icon:'user'},{id:'storage',name:'数据与存储',description:'自动备份及存储检查',icon:'files'},{id:'about',name:'关于系统',description:'系统版本与运行状态',icon:'info'}] as const
 export type Preferences={display_name:string;theme:'light'|'dark'|'system'}
 export const defaults:Preferences={display_name:'微光数学',theme:'light'}
 type Status={version:string;release:string;disk:{total:number;free:number}|null}

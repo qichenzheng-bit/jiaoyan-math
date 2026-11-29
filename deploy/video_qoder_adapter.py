@@ -203,6 +203,9 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
         prompt=append_supplement(prompt,job_supplement())
         if not prompt or "\x00" in prompt or len(prompt.encode("utf-8")) > 120000:
             raise RuntimeError("QODER_VIDEO_PROMPT_TOO_LONG_OR_EMPTY")
+        from weiguang_backend.services.task_control import active_job
+        business_job=active_job()
+        credit_kind={"generate":"video_generate","edit":"video_edit"}.get(job_prompt_data().get("kind"),"video_other")
         duration = max(1, min(900, math.ceil(timeout or 900)))
         deadline = started + duration
         while True:
@@ -215,7 +218,7 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
             requested = True
             code, data = request("POST","/video/start",{
                 "id":ident,"model":model,"prompt":prompt,"system":system_prompt_file,
-                "effort":effort,"timeout":remaining,**({"attachment":attachment} if attachment else {})})
+                "effort":effort,"timeout":remaining,"credit_group":str(business_job or ident),"credit_kind":credit_kind,**({"attachment":attachment} if attachment else {})})
             if code != 409 or "已有模型任务" not in str(data.get("detail","")):
                 break
             time.sleep(1)

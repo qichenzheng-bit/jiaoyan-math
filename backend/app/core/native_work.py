@@ -700,7 +700,7 @@ def tick(db,s,r,user):
             r["native_amendment_count"]=len(r.get("amendments",[]))
             wa.save(db,s,r);db.commit()
         try:qoder.request("POST","/agent/start",{"id":r["model_job"],"workspace":s.id,"owner":user.id,
-            "session_id":r["model_job"],"resume":r.get("native_resume"),"model":r["model"],
+            "session_id":r["model_job"],"resume":r.get("native_resume"),"model":r["model"],"credit_kind":"work","credit_group":r["id"],
             "effort":r["effort"],"prompt":r["native_prompt"],"system":r["native_system"],"tools":tools()})
         except HTTPException as e:
             if e.status_code==409 and "已有模型任务" in str(e.detail):

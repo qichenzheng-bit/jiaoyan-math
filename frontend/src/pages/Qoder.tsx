@@ -6,6 +6,7 @@ import {effortOptions as sharedEffortOptions,effortLabel as sharedEffortLabel,ty
 import './QoderCompact.css'
 import {useSearchParams} from 'react-router-dom'
 import QoderUsage from '../components/QoderUsage'
+import CreditLedger from '../components/CreditLedger'
 type Login={state:string;url:string;detail:string}
 type Status={available:boolean;detail:string;verified_at?:number|null;login?:Login;auth_ui?:boolean;model_discovery?:boolean;worker_version?:number;cross_session_memory_disabled?:boolean;retained_auth?:boolean;user_disconnected?:boolean;busy?:boolean}
 type Catalog=ModelCatalog
@@ -16,13 +17,13 @@ export default function Qoder(){
  const [params]=useSearchParams()
  const [status,setStatus]=useState<Status>(),[catalog,setCatalog]=useState<Catalog>(),[saved,setSaved]=useState('Auto'),[draft,setDraft]=useState('Auto'),[editing,setEditing]=useState(false),[videoSaved,setVideoSaved]=useState('Auto'),[videoDraft,setVideoDraft]=useState('Auto')
  const [effort,setEffort]=useState('default'),[videoEffort,setVideoEffort]=useState('default'),[savedEffort,setSavedEffort]=useState('default'),[savedVideoEffort,setSavedVideoEffort]=useState('default')
- const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(''),[tab,setTab]=useState<'accounts'|'models'>(()=>params.get('tab')==='models'?'models':'accounts')
+ const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(''),[tab,setTab]=useState<'accounts'|'models'|'usage'>(()=>params.get('tab')==='usage'?'usage':params.get('tab')==='models'?'models':'accounts')
  const [showQuota,setShowQuota]=useState(false)
  const alive=useRef(true), pending=useRef(false), loginRevision=useRef(0), autoDiscovered=useRef(false), authInput=useRef<HTMLInputElement>(null)
  const authUrl=officialUrl(status?.login?.url)
  const legacyWorker=Boolean(status?.available&&status.auth_ui&&Number(status.worker_version??0)<6)
  const waiting=status?.login?.state==='starting'||status?.login?.state==='waiting'
- useEffect(()=>{setTab(params.get('tab')==='models'?'models':'accounts')},[params])
+ useEffect(()=>{setTab(params.get('tab')==='usage'?'usage':params.get('tab')==='models'?'models':'accounts')},[params])
  const options=catalog?.models??[]
  const selected=options.find(m=>m.id===saved)
  const effortOptions=(id:string,video=false)=>sharedEffortOptions(catalog,id,video)
@@ -93,7 +94,7 @@ export default function Qoder(){
  async function save(e:FormEvent){e.preventDefault();await action('save',async()=>{const r=await api<{model:string;video_model:string;effort:string;video_effort:string}>('/qoder/preferences',{method:'PUT',body:JSON.stringify({model:draft,video_model:videoDraft,effort,video_effort:videoEffort})});setSaved(r.model);setVideoSaved(r.video_model);setSavedEffort(r.effort);setSavedVideoEffort(r.video_effort);setEditing(false);clearModelChoices();setMessage('模型设置已保存')})}
  const disabled=Boolean(busy||waiting||!status?.available||status?.user_disconnected)
  return <div className="model-center qoder-compact">
-  <nav className="model-tabs" aria-label="模型管理功能">{([{id:'accounts',label:'账号授权'},{id:'models',label:'模型配置'}] as const).map(t=><button key={t.id} aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setMessage('');setError('')}}>{t.label}</button>)}</nav>
+  <nav className="model-tabs" aria-label="模型管理功能">{([{id:'accounts',label:'账号授权'},{id:'models',label:'模型配置'},{id:'usage',label:'积分流水'}] as const).map(t=><button key={t.id} aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setMessage('');setError('')}}>{t.label}</button>)}</nav>
   {error&&<div className="model-feedback inline-error" role="alert">{error}</div>}{message&&<div className="model-feedback" role="status">{message}</div>}
   {status?.available&&status.cross_session_memory_disabled!==true&&<p role="alert">独立 Qoder Worker 需要升级至版本 25，才能启用无跨会话记忆的聊天与工作模式。</p>}
   {tab==='accounts'&&<>
@@ -109,6 +110,7 @@ export default function Qoder(){
    <section className="qoder-summary"><div className="qoder-summary-head"><strong>当前配置</strong><button type="button" onClick={()=>setTab('models')}>配置模型</button></div><dl><div><dt>AI 助手</dt><dd>{saved} · {effortLabel(savedEffort)}</dd></div><div><dt>视频制作与微调</dt><dd>{videoSaved} · {effortLabel(savedVideoEffort)}</dd></div></dl><div className="qoder-facts"><span>可用模型：{catalog?.source==='cli'?options.length:'待探测'}</span><span>每 24 小时更新</span><span>上次更新：{catalog?.source==='cli'&&catalog.updated_at?date(catalog.updated_at):'尚未更新'}</span></div></section>
    <details className="qoder-usage-fold" onToggle={e=>setShowQuota(e.currentTarget.open)}><summary>AI 账号积分（独立查询）</summary>{showQuota&&<QoderUsage/>}</details>
   </>}
+  {tab==='usage'&&<><QoderUsage/><CreditLedger/></>}
   {tab==='models'&&<section className="model-config qoder-config"><div className="panel-heading"><div><h2>默认模型</h2><p>来源：{catalog?.source==='cli'?'CLI 实际探测':catalog?.source==='pending'?'等待授权后探测':'兼容档位（尚未探测）'}</p></div><button disabled={disabled||!status?.model_discovery} onClick={()=>void discover()}>{busy==='models'?'正在探测…':'刷新模型'}</button></div>
    {catalog?.updated_at&&<p className="muted">上次成功更新：{date(catalog.updated_at)}</p>}
    {!selected&&catalog&&<p className="inline-error">当前保存的模型已不在清单中，请重新选择。</p>}

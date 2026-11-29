@@ -93,6 +93,14 @@ def usage_refresh():
     except HTTPException as exc:
         return _usage_error(exc)
 
+@router.get("/credit-ledger")
+def credit_ledger(offset:int=0,since:int=0,kind:str="all"):
+    from urllib.parse import urlencode
+    if not 0<=offset<=1000000 or since<0 or kind not in ("all","video_generate","video_edit","video_other","intake","knowledge","mixed_intake","chat","work","vision"):
+        raise HTTPException(422,"无效流水查询")
+    try:return request("GET","/credit-ledger?"+urlencode({"offset":offset,"since":since,"kind":kind}))
+    except HTTPException as exc:return _usage_error(exc)
+
 MODEL_KEY = "ai.qoder.model"
 VIDEO_MODEL_KEY = "ai.qoder.video_model"
 EFFORT_KEY = "ai.qoder.effort"
