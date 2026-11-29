@@ -36,7 +36,6 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
  const [editUid,setEditUid]=useState(''),[overrides,setOverrides]=useState<Record<string,Partial<Content>>>({})
  const [filename,setFilename]=useState(''),[picked,setPicked]=useState('')
  const [applyMode,setApplyMode]=useState<'keep'|'replace'|'partial'>('keep'),[applyParts,setApplyParts]=useState(['page','body','special','header','types'])
- const [layoutHistory,setLayoutHistory]=useState<Saved<Layout|null>['history']>([]),[templateHistory,setTemplateHistory]=useState<Saved<LayoutTemplate[]>['history']>([])
  const [cloudRevision,setCloudRevision]=useState<number|null>(null),[templateRevision,setTemplateRevision]=useState<number|null>(null),[cloudBusy,setCloudBusy]=useState(false),[cloudLayout,setCloudLayout]=useState<Layout|null>(null)
  const [hasDraft,setHasDraft]=useState(false),[draftRevision,setDraftRevision]=useState<number|null>(null),[localRecovery,setLocalRecovery]=useState<Layout|null>(null)
  const routeRef=useRef('')
@@ -47,7 +46,7 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
  const back=fromWork?'/works?work='+encodeURIComponent(fromWork):source?'/sources':(doc?.kind==='paper'?'/papers':doc?.kind==='handout'?'/handouts':doc?.kind==='textbook'?'/textbooks':'/intake')+'?doc='+id
  useWorkspaceBack(()=>{if(!doc&&!source)return false;navigate(back);return true})
  useEffect(()=>{
-  const c=new AbortController();setDoc(undefined);setError('');setConfirmed(false);setReady(false);setLoadedKey('');setEditing(!source);setControls(true);setCloudRevision(null);setTemplateRevision(null);setCloudLayout(null);setHasDraft(false);setCloudBusy(false);setMessage('');setScope([]);setScopeMode('all');setOverrides({});setEditUid('');setFilename('');setPageCount(0);setPicked('');setLayoutHistory([]);setTemplateHistory([]);setDraftRevision(null);setLocalRecovery(null)
+  const c=new AbortController();setDoc(undefined);setError('');setConfirmed(false);setReady(false);setLoadedKey('');setEditing(!source);setControls(true);setCloudRevision(null);setTemplateRevision(null);setCloudLayout(null);setHasDraft(false);setCloudBusy(false);setMessage('');setScope([]);setScopeMode('all');setOverrides({});setEditUid('');setFilename('');setPageCount(0);setPicked('');setDraftRevision(null);setLocalRecovery(null)
   api<PrintDoc>((source?'/documents/source-export/':'/documents/')+encodeURIComponent(id??'')+(source?'':'/export'+(chapterUid?'?chapter='+encodeURIComponent(chapterUid):'')),{signal:c.signal}).then(async data=>{
    if(c.signal.aborted)return
    if(chapterUid&&data.export_chapter_uid!==chapterUid){
@@ -64,8 +63,7 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
    if(c.signal.aborted)return
    const saved=remote.status==='fulfilled'?remote.value:null
    const lib=library.status==='fulfilled'?library.value:null
-   if(saved&&Number.isInteger(saved.revision)){setCloudRevision(saved.revision);setCloudLayout(saved.value?sanitizeLayout(saved.value):null);setLayoutHistory(saved.history??[])}
-   if(lib&&Number.isInteger(lib.revision)&&Array.isArray(lib.value)){setTemplateRevision(lib.revision);setTemplateHistory(lib.history??[]);if(lib.revision>0){const list=lib.value.map(t=>({...t,layout:templateLayout(sanitizeLayout(t.layout))}));setTemplates(list);writeLocal('wg-layout-templates-v1',list)}}
+   if(saved&&Number.isInteger(saved.revision)){setCloudRevision(saved.revision);setCloudLayout(saved.value?sanitizeLayout(saved.value):null);if(lib.revision>0){const list=lib.value.map(t=>({...t,layout:templateLayout(sanitizeLayout(t.layout))}));setTemplates(list);writeLocal('wg-layout-templates-v1',list)}}
    const defaultTemplate=lib?.value?.find(t=>t.isDefault&&t.kind===data.kind)??lib?.value?.find(t=>t.isDefault&&t.kind==='all')??base
    const localValue=local?.value??stored
    const sameRevision=!!local&&local.baseRevision===(saved?.revision??null)
@@ -115,7 +113,7 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
  async function saveCloud(){
   if(cloudRevision===null||cloudBusy||layoutError(layout))return
   const key=storageKey;setCloudBusy(true)
-  try{const saved=await api<Saved<Layout>>(layoutPath,{method:'PUT',body:JSON.stringify({revision:cloudRevision,value:layout})});if(routeRef.current!==key)return;setCloudRevision(saved.revision);setCloudLayout(sanitizeLayout(saved.value));setLayoutHistory(saved.history??[]);
+  try{const saved=await api<Saved<Layout>>(layoutPath,{method:'PUT',body:JSON.stringify({revision:cloudRevision,value:layout})});if(routeRef.current!==key)return;setCloudRevision(saved.revision);setCloudLayout(sanitizeLayout(saved.value));
    if(draftValue&&draftRevision!==null){const draft=await api<Saved<SourceDraft>>(draftPath,{method:'PUT',body:JSON.stringify({revision:draftRevision,value:draftValue})});if(routeRef.current!==key)return;setDraftRevision(draft.revision)}
    setMessage('排版配置已保存到服务器，可跨设备读取。')}
   catch(e){if(routeRef.current===key)setMessage(e instanceof Error?e.message:'服务器保存失败，当前浏览器草稿仍保留。')}
@@ -136,12 +134,7 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
    if(templateRevision!==null){
     const result=await api<Saved<LayoutTemplate[]>>('/settings/document-templates',{method:'PUT',body:JSON.stringify({revision:templateRevision,value:list})})
     if(routeRef.current!==key)return
-    setTemplateRevision(result.revision);setTemplateHistory(result.history??[])
-   }
-   setTemplates(list)
-   const cached=writeLocal('wg-layout-templates-v1',list)
-   if(choose)setTemplateId(choose)
-   setTemplateName('');setMessage(messageText+(templateRevision===null?(cached?'（保存在本浏览器）':'（本地保存失败）'):'到服务器。'))
+    setTemplateRevision(result.revision);setMessage(messageText+(templateRevision===null?(cached?'（保存在本浏览器）':'（本地保存失败）'):'到服务器。'))
   }catch(e){if(routeRef.current===key)setMessage(e instanceof Error?e.message:'模板保存失败')}
   finally{if(routeRef.current===key)setCloudBusy(false)}
  }
@@ -212,8 +205,6 @@ export default function DocumentPrint({source=false}:{source?:boolean}){
     <button type="button" disabled={!templates.some(t=>t.id===templateId)||cloudBusy} onClick={()=>void updateTemplate('default')}>设为同类默认模板</button>
     <button type="button" disabled={!selected} onClick={exportTemplate}>导出模板 JSON</button>
     <label>导入模板 JSON<input type="file" accept=".json,application/json" disabled={cloudBusy} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';void importTemplate(file)}}/></label>
-    {templateHistory.map(v=><button key={v.revision} disabled={cloudBusy} onClick={()=>{if(window.confirm('恢复模板历史版本 '+v.revision+'？'))void persistTemplates(v.value.map(t=>({...t,layout:templateLayout(sanitizeLayout(t.layout))})),'模板历史已恢复','general')}}>恢复模板版本 {v.revision}</button>)}
-    {layoutHistory.filter(v=>v.value).map(v=><button key={v.revision} onClick={()=>{if(window.confirm('恢复排版版本 '+v.revision+'？')){invalidate();setLayout(sanitizeLayout(v.value));setMessage('已载入历史排版，请保存确认。')}}}>载入排版版本 {v.revision}</button>)}
    </div></details>}
    {localRecovery&&<button onClick={()=>{setLayout(localRecovery);setLocalRecovery(null);invalidate();setMessage('本地排版已恢复，请检查并保存。')}}>恢复未同步的本地排版</button>}
    {message&&<p role="status">{message}</p>}
