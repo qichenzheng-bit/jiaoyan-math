@@ -4,3 +4,14 @@
 .math-text-block .formula-inline,.rich-reply .formula-inline,.inline-math-editor .inline-math-token:not(.inline-math-display){display:inline-block;max-width:100%;overflow-x:auto;vertical-align:baseline}
 .formula-error-label{display:block;font-size:12px;color:var(--danger)}.formula-error-source{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:inherit;color:inherit}.inline-math-invalid{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 @media print{.math-text-block .formula-inline,.rich-reply .formula-inline{overflow:visible}}
+
+/* Reading pages: inline math wraps at KaTeX's relation/binary-operator breakpoints. */
+.math-text-block .formula-inline{display:inline;max-width:100%;overflow:visible;white-space:normal}
+.math-text-block .formula-inline .katex{white-space:normal}
+.math-text-block .formula-inline .katex-html{white-space:normal}
+.math-text-block .formula-inline .base{max-width:100%;white-space:nowrap}
+.bank-detail,.question-bank-content,.resource-content-sections,.answer-solution-group,.answer-solution-field{min-width:0;max-width:100%}
+.bank-detail .math-text-block{overflow-x:auto;line-height:1.65}
+.bank-detail .bank-delete{color:var(--danger)}
+.bank-detail .bank-detail-top{gap:8px;padding:0 0 8px;margin-bottom:8px}
+.bank-detail .bank-meta{gap:6px;flex-wrap:wrap}

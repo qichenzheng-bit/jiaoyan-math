@@ -650,6 +650,21 @@ def restore(id:str,db:Session=Depends(get_db),user:User=Depends(current_user)):
     admin_lock(db,user);return set_archived(db,existing(db,id,True),False,user)
 
 
+@router.delete("/{id}",dependencies=[Depends(require_origin)])
+def delete_resource(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),user:User=Depends(current_user)):
+    """Permanently remove an unreferenced question or teaching unit; never cascade into finished work."""
+    admin_lock(db,user);r=existing(db,id,True)
+    if r.kind=="source":raise HTTPException(422,"请使用来源删除入口")
+    if r.revision!=revision:raise HTTPException(409,"资源版本已变化，请刷新")
+    if db.scalar(select(DocumentResourceReference.document_id).where(DocumentResourceReference.resource_id==id).limit(1)) or db.scalar(select(VideoProject.id).where(VideoProject.resource_id==id).limit(1)):
+        raise HTTPException(409,"该资源已被正式文档或视频项目引用，请先解除引用；不会连带删除作品")
+    db.execute(delete(ResourceKnowledgeLink).where(ResourceKnowledgeLink.resource_id==id))
+    db.execute(delete(ResourceSourceLink).where(ResourceSourceLink.resource_id==id))
+    db.execute(delete(FileReference).where(FileReference.owner_type=="resource",FileReference.owner_id==id))
+    db.execute(delete(Setting).where(Setting.key.startswith("bank.history."+id+".")))
+    db.flush();db.delete(r);audit(db,"resource.delete",user.id);db.commit()
+    return {"deleted":True,"id":id}
+
 @router.delete("/{id}/source",dependencies=[Depends(require_origin)])
 def delete_source(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),user:User=Depends(current_user)):
     """Delete an unused source and detach only unregistered intake drafts."""

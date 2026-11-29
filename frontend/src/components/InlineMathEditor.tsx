@@ -21,7 +21,7 @@ function read(node:Node):string{
 }
 function drawMath(el:HTMLElement,raw:string){
  el.dataset.mathSource=raw;el.classList.remove('inline-math-invalid');el.replaceChildren()
- const display=raw.startsWith('$$')||raw.startsWith('\\[')
+ const display=false
  const latex=raw.slice(raw.startsWith('$$')||raw.startsWith('\\')?2:1,raw.startsWith('$$')||raw.startsWith('\\')?-2:-1)
  el.removeAttribute('aria-invalid');el.title='点击编辑 LaTeX'
  try{el.innerHTML=renderMathHtml(latex,display)}catch{el.textContent=raw;el.classList.add('inline-math-invalid');el.setAttribute('aria-invalid','true');el.title=mathError(latex)+' 点击编辑原公式。'}

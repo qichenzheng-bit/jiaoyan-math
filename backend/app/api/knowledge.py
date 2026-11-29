@@ -40,6 +40,7 @@ class Draft(BaseModel):
     aliases:list[str]=Field(default_factory=list,max_length=30)
     status:Literal["active","disabled"]="active"
     revision:int|None=Field(default=None,ge=1)
+    parent_id:str|None=Field(default=None,max_length=36)
 class Relation(BaseModel):
     source_id:str=Field(max_length=36)
     target_id:str=Field(max_length=36)
@@ -132,6 +133,10 @@ def create(body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)
     db.add(p)
     # Populate mandatory fields before any autoflush.
     with db.no_autoflush: save(db,p,body)
+    if body.parent_id:
+        parent=point(db,body.parent_id)
+        if parent.status!="active" or parent.subject!=p.subject:raise HTTPException(422,"上级知识标签必须属于当前有效学科")
+        db.add(Edge(source_id=parent.id,target_id=p.id,relation_type="contains"))
     audit(db,"knowledge.create",user.id);db.commit();return public(db,p)
 @router.put("/points/{id}",dependencies=[Depends(require_origin)])
 def update(id:str,body:Draft,db:Session=Depends(get_db),user:User=Depends(current_user)):

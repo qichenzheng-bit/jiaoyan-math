@@ -31,22 +31,25 @@ function textNodes(value:string,compact:boolean):ReactNode[]{
  return value.split(/(\n)/).map((line,i)=>{
   const s=line.trim()
   if(s&&/\\(?:frac|dfrac|tfrac|lim|sum|prod|int|iint|iiint|sqrt|infty|partial|alpha|beta|gamma|theta|lambda|pi|sin|cos|tan|ln|log|leq|geq|neq|to|cdot|times|begin|left|right|mathbb|mathbf|vec|overline)\b/.test(s)&&!/[^\x00-\x7f]/.test(s)&&!/(?:https?:|\\(?:text|href|url)\b)/.test(s)){
-   return <MathFormula key={i} latex={s} display={!compact}/>
+   return <MathFormula key={i} latex={s} display={false}/>
   }
   return <span key={i}>{line}</span>
  })
 }
-function nodes(content:string,compact:boolean):ReactNode[]{return mathTokens(content).map((t,i)=>{
+function nodes(content:string,compact:boolean):ReactNode[]{const tokens=mathTokens(content);return tokens.map((t,i)=>{
  if(t.kind==='math'){
   // AMS display wrappers are normalized for KaTeX without changing the stored formula.
   const latex=t.value
-  return <MathFormula key={i} latex={latex} display={!compact&&Boolean(t.display)} />
+  return <MathFormula key={i} latex={latex} display={false} />
  }
  if(t.kind==='image'){const image=inlineImage(t.value);return image?<span key={i} className={'stored-inline-image'+(compact?' compact':'')} style={{width:compact?undefined:image.width+'%'}}><img src={image.url} alt="配图" loading="lazy"/></span>:<span key={i}>{t.value}</span>}
  if(t.kind==='bold')return <strong key={i}>{nodes(t.value,compact)}</strong>
  if(t.kind==='code')return <code key={i}>{t.value}</code>
  if(t.kind==='pre')return compact?<code key={i}>{t.value}</code>:<pre key={i}><code>{t.value}</code></pre>
- return <span key={i}>{textNodes(t.value,compact)}</span>
+ // Join a legacy display formula to introductory prose, but retain genuine paragraph boundaries.
+ let value=t.value
+ if(tokens[i+1]?.kind==='math'&&tokens[i+1].display&&/[\u4e00-\u9fff，：、]$/.test(value.trimEnd()))value=value.replace(/\s+$/,' ')
+ return <span key={i}>{textNodes(value,compact)}</span>
 })}
 export function MathText({content,compact=false}:{content?:string|null;compact?:boolean}){
  return compact?<span className="math-text-inline">{nodes(content??'',true)}</span>:<div className="chat-rich math-text-block">{nodes(content??'',false)}</div>
