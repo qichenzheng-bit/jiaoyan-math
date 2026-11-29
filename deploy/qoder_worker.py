@@ -8,6 +8,7 @@ import math
 import os
 import re
 import selectors
+import sqlite3
 import shutil
 import signal
 import socketserver
@@ -17,7 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 SOCKET = "/run/jiaoyan-qoder/worker.sock"
 VISION_MAX_BYTES = 8 * 1024 * 1024
@@ -508,7 +509,7 @@ def status():
         prune_model_waiters()
         available = bool(executable())
         return {"available": available, "detail": "CLI 已安装" if available else "未检测到 qoderclicn",
-                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 25, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
+                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 26, "credit_ledger":True, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
 
 def invoke(model, prompt):
     global verified_at,retained_auth
@@ -548,6 +549,86 @@ def invoke(model, prompt):
 chat_jobs = {}
 chat_active = None
 JOB_ID = re.compile(r"[0-9a-f-]{36}")
+
+# Private durable business usage; never store prompts, answers or credentials.
+CREDIT_KINDS = {"video_generate","video_edit","video_other","intake","knowledge","mixed_intake","chat","work","vision"}
+def credit_number(value):
+    return value if type(value) in (int,float) and math.isfinite(value) and value>=0 else None
+
+def credit_db():
+    db=sqlite3.connect(Path.home()/".jiaoyan-credit-ledger.sqlite3",timeout=3)
+    db.row_factory=sqlite3.Row
+    db.execute("""CREATE TABLE IF NOT EXISTS credit_calls(
+        id TEXT PRIMARY KEY, group_id TEXT NOT NULL, kind TEXT NOT NULL,
+        model TEXT NOT NULL, effort TEXT NOT NULL, started INTEGER NOT NULL,
+        finished INTEGER, state TEXT NOT NULL, credits REAL)""")
+    db.execute("CREATE INDEX IF NOT EXISTS credit_group ON credit_calls(group_id)")
+    return db
+
+def credit_recover():
+    try:
+        with credit_db() as db:db.execute("UPDATE credit_calls SET state='failed',finished=? WHERE state='running'",(int(time.time()),))
+    except (OSError,sqlite3.Error):pass
+
+def credit_start(job,data,kind):
+    group=data.get("credit_group",job["id"])
+    if not isinstance(group,str) or not JOB_ID.fullmatch(group):group=job["id"]
+    job.update(credit_group=group,credit_kind=kind,credit_model=data["model"],
+               credit_effort=data.get("effort","default"),credit_started=int(time.time()))
+    credit_save(job)
+
+def credit_save(job):
+    if "credit_group" not in job:return
+    try:
+        with credit_db() as db:
+            db.execute("""INSERT INTO credit_calls VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,finished=excluded.finished,
+                state=excluded.state,credits=excluded.credits""",
+                (job["id"],job["credit_group"],job["credit_kind"],job["credit_model"],
+                 job["credit_effort"],job["credit_started"],
+                 None if job["state"]=="running" else int(time.time()),job["state"],job.get("credits")))
+    except (OSError,sqlite3.Error):pass
+
+def credit_event(job,event):
+    if isinstance(event,dict) and event.get("type")=="result":
+        value=credit_number(event.get("total_credits"))
+        if value is not None:job["credits"]=value
+
+def credit_intake_kind(job,name,args):
+    if name not in ("native_intake_review","native_text_review","intake_text"):return
+    if name=="intake_text":args=args.get("body",{}) if isinstance(args,dict) else {}
+    items=args.get("items",[]) if isinstance(args,dict) else []
+    kinds={x.get("kind") for x in items if isinstance(x,dict)}
+    kind="mixed_intake" if "knowledge" in kinds and len(kinds)>1 else "knowledge" if kinds=={"knowledge"} else "intake"
+    prior=job.get("credit_kind")
+    job["credit_kind"]="mixed_intake" if prior in ("intake","knowledge","mixed_intake") and prior!=kind else kind
+    credit_save(job)
+
+def credit_ledger(query):
+    try:
+        args=parse_qs(query)
+        offset=max(0,min(1000000,int(args.get("offset",["0"])[0])))
+        since=max(0,int(args.get("since",["0"])[0]))
+        kind=args.get("kind",["all"])[0]
+        if kind!="all" and kind not in CREDIT_KINDS:return 422,{"detail":"无效流水类别"}
+        with credit_db() as db:
+            where=" WHERE g.started>=?"+(" AND g.kind=?" if kind!="all" else "")
+            params=[since]+([kind] if kind!="all" else [])
+            grouped="""SELECT group_id, MIN(started) started, MAX(finished) finished,
+                CASE WHEN COUNT(DISTINCT kind)>1 THEN
+                    CASE WHEN SUM(kind IN ('intake','knowledge','mixed_intake'))>0 THEN 'mixed_intake' ELSE MIN(kind) END
+                    ELSE MIN(kind) END kind,
+                COUNT(*) calls, COUNT(credits) known_calls, SUM(credits) known_credits,
+                SUM(state='running') running, SUM(state IN ('failed','stopped')) unsuccessful
+                FROM credit_calls GROUP BY group_id"""
+            totals=db.execute("SELECT COUNT(*) count, SUM(known_credits) known_credits, SUM(calls-known_calls) unknown_calls FROM ("+grouped+") g"+where,params).fetchone()
+            rows=[dict(x) for x in db.execute("SELECT * FROM ("+grouped+") g"+where+" ORDER BY started DESC,group_id DESC LIMIT 30 OFFSET ?",params+[offset])]
+            for row in rows:
+                row["credits"]=row["known_credits"] if row["known_calls"]==row["calls"] else None
+                row["details"]=[dict(x) for x in db.execute("SELECT id,kind,model,effort,started,finished,state,credits FROM credit_calls WHERE group_id=? ORDER BY started,id LIMIT 30",(row["group_id"],))]
+            return 200,{"available":True,"rows":rows,"total":totals["count"],"known_credits":totals["known_credits"],"unknown_calls":totals["unknown_calls"] or 0}
+    except (ValueError,TypeError):return 422,{"detail":"无效流水查询"}
+    except (OSError,sqlite3.Error):return 503,{"detail":"积分流水暂不可用"}
 
 def chat_event(event):
     if not isinstance(event, dict):
@@ -634,7 +715,7 @@ def prune_snapshots():
 def native_video_enabled():
     return os.environ.get("WG_NATIVE_VIDEO")=="1"
 
-SDK_VIDEO_SCRIPT = "import asyncio,json,sys,inspect\nfrom qodercn_agent_sdk import QoderAgentOptions,QoderSDKClient,qodercli_auth,ResultMessage,AssistantMessage,TextBlock\ndef emit(event):\n    print(json.dumps(event,ensure_ascii=False),flush=True)\nasync def main():\n    cfg=json.loads(sys.stdin.readline())\n    extra={\"no-session-persistence\":None}\n    if cfg[\"effort\"]!=\"default\":extra[\"reasoning-effort\"]=cfg[\"effort\"]\n    # Preserve the original video prompt; no extra skills, memory or tool actions.\n    opts={\"auth\":qodercli_auth(),\"cwd\":cfg[\"cwd\"],\n          \"model\":cfg[\"model\"],\"tools\":[],\"allowed_tools\":[],\n          \"setting_sources\":[],\"skills\":[],\"strict_mcp_config\":True,\n          \"permission_mode\":\"dontAsk\",\"extra_args\":extra,\"include_partial_messages\":True}\n    if cfg[\"system\"]:opts[\"system_prompt\"]=cfg[\"system\"]\n    if \"memory\" in inspect.signature(QoderAgentOptions).parameters:opts[\"memory\"]={}\n    final=None\n    async with QoderSDKClient(options=QoderAgentOptions(**opts)) as client:\n        await client.query(cfg[\"prompt\"])\n        async for message in client.receive_response():\n            if isinstance(message,AssistantMessage):\n                value=\"\".join(b.text for b in message.content if isinstance(b,TextBlock))\n                if value:emit({\"type\":\"assistant\",\"message\":{\"content\":value}})\n            elif isinstance(message,ResultMessage):\n                final={\"type\":\"result\",\"is_error\":message.subtype!=\"success\" or not isinstance(message.result,str) or not message.result.strip(),\"result\":message.result or \"\"}\n                break\n            elif isinstance(getattr(message,\"event\",None),dict):\n                event=message.event\n                if event.get(\"type\")==\"content_block_delta\" and event.get(\"delta\",{}).get(\"type\")==\"text_delta\":\n                    emit({\"type\":\"stream_event\",\"event\":event})\n    emit(final or {\"type\":\"error\"})\n    if not final or final[\"is_error\"]:sys.exit(1)\ntry:asyncio.run(main())\nexcept Exception:\n    emit({\"type\":\"error\"})\n    sys.exit(1)\n"
+SDK_VIDEO_SCRIPT = "import asyncio,json,sys,inspect\nfrom qodercn_agent_sdk import QoderAgentOptions,QoderSDKClient,qodercli_auth,ResultMessage,AssistantMessage,TextBlock\ndef emit(event):\n    print(json.dumps(event,ensure_ascii=False),flush=True)\nasync def main():\n    cfg=json.loads(sys.stdin.readline())\n    extra={\"no-session-persistence\":None}\n    if cfg[\"effort\"]!=\"default\":extra[\"reasoning-effort\"]=cfg[\"effort\"]\n    # Preserve the original video prompt; no extra skills, memory or tool actions.\n    opts={\"auth\":qodercli_auth(),\"cwd\":cfg[\"cwd\"],\n          \"model\":cfg[\"model\"],\"tools\":[],\"allowed_tools\":[],\n          \"setting_sources\":[],\"skills\":[],\"strict_mcp_config\":True,\n          \"permission_mode\":\"dontAsk\",\"extra_args\":extra,\"include_partial_messages\":True}\n    if cfg[\"system\"]:opts[\"system_prompt\"]=cfg[\"system\"]\n    if \"memory\" in inspect.signature(QoderAgentOptions).parameters:opts[\"memory\"]={}\n    final=None\n    async with QoderSDKClient(options=QoderAgentOptions(**opts)) as client:\n        await client.query(cfg[\"prompt\"])\n        async for message in client.receive_response():\n            if isinstance(message,AssistantMessage):\n                value=\"\".join(b.text for b in message.content if isinstance(b,TextBlock))\n                if value:emit({\"type\":\"assistant\",\"message\":{\"content\":value}})\n            elif isinstance(message,ResultMessage):\n                final={\"type\":\"result\",\"is_error\":message.subtype!=\"success\" or not isinstance(message.result,str) or not message.result.strip(),\"result\":message.result or \"\",\"total_credits\":getattr(message,\"total_credits\",None)}\n                break\n            elif isinstance(getattr(message,\"event\",None),dict):\n                event=message.event\n                if event.get(\"type\")==\"content_block_delta\" and event.get(\"delta\",{}).get(\"type\")==\"text_delta\":\n                    emit({\"type\":\"stream_event\",\"event\":event})\n    emit(final or {\"type\":\"error\"})\n    if not final or final[\"is_error\"]:sys.exit(1)\ntry:asyncio.run(main())\nexcept Exception:\n    emit({\"type\":\"error\"})\n    sys.exit(1)\n"
 
 def chat_run(job, exe, model, prompt, attachment=None):
     video = job.get("video", False)
@@ -690,6 +771,7 @@ def chat_run(job, exe, model, prompt, attachment=None):
                         raw,buffer=buffer.split(b"\n",1)
                         try: event=json.loads(raw)
                         except (ValueError,UnicodeError): continue
+                        credit_event(job,event)
                         delta,final,bad=chat_event(event)
                         failure=failure or bad
                         with lock:
@@ -702,7 +784,9 @@ def chat_run(job, exe, model, prompt, attachment=None):
                     failure=True
             if buffer.strip():
                 try:
-                    delta,final,bad=chat_event(json.loads(buffer))
+                    event=json.loads(buffer)
+                    credit_event(job,event)
+                    delta,final,bad=chat_event(event)
                     failure=failure or bad
                     with lock:
                         candidate = final or (job["answer"]+delta)
@@ -729,6 +813,7 @@ def chat_run(job, exe, model, prompt, attachment=None):
                 verified_at=int(time.time());retained_auth=True
                 persist_auth_metadata()
             job.update(state=state,detail={"stopped":"已停止生成","failed":"模型调用失败或超时，请检查授权、额度及 CLI 事件格式","done":""}[state],proc=None)
+            credit_save(job)
             try:
                 save_snapshot(job)
                 prune_snapshots()
@@ -768,6 +853,9 @@ def chat_start(data, video=False, vision=False):
         job={"id":ident,"state":"running","answer":"","detail":"","proc":None,"cancel":False,"video":video,"system":system,"effort":effort,"timeout":timeout,"native_video":native_video}
         try: save_snapshot(job)
         except OSError: return 503,{"detail":"任务结果缓存不可写，请检查执行服务存储"}
+        kind=data.get("credit_kind") if video else ("vision" if vision else "chat")
+        if kind not in CREDIT_KINDS:kind="video_other" if video else "chat"
+        credit_start(job,data,kind)
         chat_jobs[ident]=job
         chat_active=ident
         threading.Thread(target=chat_run,args=(job,exe,model,prompt,attachment) if attachment is not None else (job,exe,model,prompt),daemon=True).start()
@@ -862,6 +950,13 @@ async def main():
         loop=asyncio.get_running_loop()
         if callable(getattr(client,"interrupt",None)):
             loop.add_signal_handler(signal.SIGUSR1,request_interrupt)
+        baseline=0
+        if cfg.get("resume"):
+            baseline=None
+            try:
+                snapshot=await client.get_usage_info()
+                baseline=(snapshot or {}).get("session",{}).get("total_credits")
+            except Exception:pass
         await client.query(cfg["prompt"])
         if callable(getattr(client,"interrupt",None)):emit({"type":"interrupt_ready"})
         try:
@@ -880,7 +975,7 @@ async def main():
                     emit({"type":"mirror_error"})
                 if isinstance(message,ResultMessage):
                     final={"type":"result","success":message.subtype=="success","answer":message.result or "",
-                          "session_id":message.session_id}
+                          "session_id":message.session_id,"total_credits":getattr(message,"total_credits",None),"credit_baseline":baseline}
                     break
         except Exception:
             if not interrupt_requested:raise
@@ -1027,6 +1122,7 @@ def agent_start(data):
         job={"id":ident,"state":"running","answer":"","detail":"原生Agent正在执行","proc":None,"cancel":False,"native":True}
         try:save_snapshot(job)
         except OSError:return 503,{"detail":"原生Agent任务缓存不可写"}
+        credit_start(job,data,"work" if data.get("credit_kind")=="work" else "chat")
         chat_jobs[ident]=job;chat_active=ident
         threading.Thread(target=agent_run,args=(job,data),daemon=True).start()
         return 200,chat_snapshot(job)
@@ -1074,6 +1170,7 @@ def agent_run(job,cfg):
                         if kind=="call":
                             if job.get("pending") or event.get("name") not in names or not JOB_ID.fullmatch(str(event.get("id",""))) or not isinstance(event.get("args"),dict):raise ValueError("invalid MCP call")
                             job["pending"]={k:event[k] for k in ("id","name","args")}
+                            credit_intake_kind(job,event["name"],event["args"])
                             job["detail"]="等待微光数学业务工具"
                         elif kind in ("session","result"):
                             sid=event.get("session_id")
@@ -1086,6 +1183,8 @@ def agent_run(job,cfg):
                                     except OSError:job["native_mirror_error"]=True
                             if kind=="result":
                                 success=event.get("success") is True
+                                total=credit_number(event.get("total_credits"));base=credit_number(event.get("credit_baseline"))
+                                if total is not None and base is not None and total>=base:job["credits"]=total-base
                                 if event.get("answer"):job["answer"]=str(event["answer"])[:48000]
                         elif kind=="interrupt_ready":job["interrupt_ready"]=True
                         elif kind=="interrupted":job["native_interrupted"]=True
@@ -1115,6 +1214,7 @@ def agent_run(job,cfg):
                 verified_at=int(time.time());retained_auth=True;persist_auth_metadata()
             job.update(state=state,detail=detail or ("原生Agent执行完成" if state=="done" else "原生Agent已停止或失败"),proc=None)
             job.pop("pending",None)
+            credit_save(job)
             try:save_snapshot(job);prune_snapshots()
             except OSError:pass
             chat_active=None
@@ -1184,6 +1284,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, model_catalog())
         if self.path == "/usage":
             return self.reply(*usage_status())
+        if urlsplit(self.path).path=="/credit-ledger":
+            return self.reply(*credit_ledger(urlsplit(self.path).query))
         return self.reply(404, {"detail": "Not found"})
     def do_POST(self):
         if self.path.startswith("/chat/") and self.path.endswith("/cancel"):
@@ -1240,6 +1342,7 @@ if __name__ == "__main__":
     if os.geteuid() == 0:
         raise SystemExit("Do not run as root")
     restore_auth_state()
+    credit_recover()
     # Only the obsolete app-owned long-term memory directory; never touch session transcripts or Qoder auth.
     old_memory=Path.home()/".jiaoyan-native-memory"
     if old_memory.is_symlink():old_memory.unlink()
