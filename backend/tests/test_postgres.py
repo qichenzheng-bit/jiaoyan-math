@@ -177,6 +177,20 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         assert client.get("/api/knowledge/points/"+k["id"]+"/resources").json()[0]["id"]==rid
         independent=client.get("/api/resources/"+rid).json()
         assert independent["tags"]==[] and independent["knowledge_tags"][0]["id"]==k["id"]
+        # Graph editing preserves hierarchy, rejects cycles and protects linked tags.
+        def point_url(p):return "/api/knowledge/points/"+p["id"]
+        assert client.delete(point_url(k),headers=origin,params={"revision":k["revision"]}).status_code==409
+        assert client.put(point_url(k),headers=origin,json={**k,"parent_id":other["id"]}).status_code==409
+        branch=client.post("/api/knowledge/points",headers=origin,json={"name":"图谱测试临时分支","subject":"高等数学","parent_id":other["id"]}).json()
+        assert client.delete(point_url(other),headers=origin,params={"revision":other["revision"]}).status_code==409
+        moved=client.put(point_url(branch),headers=origin,json={**branch,"parent_id":k["id"]})
+        assert moved.status_code==200,moved.text
+        child_ids={p["id"] for p in client.get("/api/knowledge/browse",params={"subject":"高等数学","parent_id":k["id"]}).json()["items"]}
+        assert branch["id"] in child_ids and other["id"] in child_ids
+        relations_page=client.get("/api/knowledge/relations",params={"limit":1,"offset":0}).json()
+        assert relations_page["total"]>=2 and relations_page["truncated"] and len(relations_page["items"])==1
+        assert client.delete(point_url(branch),headers=origin,params={"revision":moved.json()["revision"]}).status_code==200
+        assert client.get(point_url(branch)).status_code==404
         doc=client.post("/api/documents",headers=origin,json={"title":"录入测试","subject":"高数","source_id":created_doc["source_id"],"blocks":[{"uid":"a","kind":"question","title":"新题","content":"求导数","answer":"1","question_type":"综合题"}]})
         assert doc.status_code==200,doc.text
         d=doc.json()

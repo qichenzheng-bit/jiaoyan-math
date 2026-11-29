@@ -94,3 +94,10 @@
  .library-graph-toolbar>select{flex:1 1 36%;min-width:0;max-width:100%}
  .library-graph .mindmap-canvas{height:55dvh!important;min-height:330px!important}
 }
+
+/* Make the actual reading surface match the approved pale turquoise design. */
+:root:not([data-theme=dark]) .main-content:has(.library-redesign,.library-graph){background:#F1F6F3}
+.library-redesign .library-list-actions{min-height:30px}
+.library-redesign .library-list-actions .library-more{min-height:34px}
+.library-graph .mindmap-panel:fullscreen{display:flex!important;flex-direction:column}
+.library-graph .mindmap-panel:fullscreen .mindmap-canvas{height:auto!important;flex:1}
