@@ -528,3 +528,34 @@ def unbind_version_file(id:str,binding_id:str,body:SourceFileUnbind,db:Session=D
     record(db,id,"source_version_file_unbind",before,item,user.id,state["revision"])
     audit(db,"source_version_file.unbind",user.id);db.commit()
     return binding_view(db,r)
+
+class OriginalBinding(BaseModel):
+    revision:int=Field(ge=0)
+    file_id:str|None=Field(default=None,max_length=36)
+
+def original_view(db,r):
+    state=binding_view(db,r)
+    active=[x for x in state["items"] if x["active"]]
+    current=next((x for x in active if x["role"]=="original"),active[0] if active else None)
+    return {"revision":state["revision"],"archived":r.archived,"file":current,"legacy_count":len(active)}
+
+@router.get("/sources/{id}/original")
+def get_original(id:str,db:Session=Depends(get_db)):
+    return original_view(db,source(db,id))
+
+@router.put("/sources/{id}/original",dependencies=[Depends(require_origin)])
+def replace_original(id:str,body:OriginalBinding,db:Session=Depends(get_db),user:User=Depends(current_user)):
+    from app.models import StoredFile
+    from app.api.workspaces import SUPPORTED
+    admin_lock(db,user);r=source(db,id,True);state=binding_state(db,id)
+    if r.archived or state["revision"]!=body.revision:raise HTTPException(409,"原始资料绑定已变化，请刷新")
+    f=db.get(StoredFile,body.file_id) if body.file_id else None
+    if body.file_id and (not f or f.generated or f.archived or f.purged_at is not None or f.media_type not in SUPPORTED):
+        raise HTTPException(422,"请选择有效原始资料")
+    for item in state["items"]:
+        if item["active"]:item.update(active=False,unbound_at=now())
+    if f:
+        state["items"].insert(0,{"id":str(uuid4()),"version":r.revision,"file_id":f.id,"file_name":f.name,"role":"original","note":"","active":True,"created_at":now(),"unbound_at":None})
+    state["revision"]+=1
+    store_binding_state(db,id,state);audit(db,"source.original.replace",user.id);db.commit()
+    return original_view(db,r)

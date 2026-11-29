@@ -666,18 +666,18 @@ def delete_resource(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),u
     return {"deleted":True,"id":id}
 
 @router.delete("/{id}/source",dependencies=[Depends(require_origin)])
-def delete_source(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),user:User=Depends(current_user)):
+def delete_source(id:str,revision:int=Query(ge=1),detach:bool=False,db:Session=Depends(get_db),user:User=Depends(current_user)):
     """Delete an unused source and detach only unregistered intake drafts."""
     from app.models import DocumentRegistration, DocumentAiEdit
     from app.api import documents as docs
     admin_lock(db,user);r=existing(db,id,True)
     if r.kind!="source":raise HTTPException(422,"此入口仅用于删除来源资料")
     if r.revision!=revision:raise HTTPException(409,"来源版本已变化，请刷新")
-    if db.scalar(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==id).limit(1)) or db.scalar(select(TeachingResource.id).where(TeachingResource.source_id==id).limit(1)):
+    if not detach and (db.scalar(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==id).limit(1)) or db.scalar(select(TeachingResource.id).where(TeachingResource.source_id==id).limit(1))):
         raise HTTPException(409,"此来源已关联正式入库资源，请先在关联题目或知识单元中解除来源；不会删除题库内容")
     drafts=list(db.scalars(select(TeachingDocument).where(TeachingDocument.source_id==id).with_for_update()))
     for d in drafts:
-        if d.kind!="intake" or any(b.get("kind")=="reference" for b in d.blocks) or db.scalar(select(DocumentRegistration.id).where(DocumentRegistration.document_id==d.id).limit(1)):
+        if d.kind!="intake" or (not detach and (any(b.get("kind")=="reference" for b in d.blocks) or db.scalar(select(DocumentRegistration.id).where(DocumentRegistration.document_id==d.id).limit(1)))):
             raise HTTPException(409,"此来源已被正式文档或入库记录引用，不能直接删除")
         if db.scalar(select(DocumentAiEdit.id).where(DocumentAiEdit.document_id==d.id,DocumentAiEdit.state.in_(("running","review"))).limit(1)):
             raise HTTPException(409,"请先完成该草稿的AI编辑")
@@ -688,6 +688,19 @@ def delete_source(id:str,revision:int=Query(ge=1),db:Session=Depends(get_db),use
     jobs=list(db.scalars(select(IntakeJob).where(IntakeJob.source_id==id).with_for_update()))
     if any(j.state=="running" or (j.document_id and j.document_id not in draft_ids) for j in jobs):
         raise HTTPException(409,"此来源仍被执行中的工作或正式文档使用，请先停止工作")
+    if detach:
+        affected=list(db.scalars(select(TeachingResource).where(or_(TeachingResource.source_id==id,TeachingResource.id.in_(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==id)))).with_for_update()))
+        for row in affected:
+            old_links=links(db,row)
+            remaining=[l for l in old_links if l.source_id!=id]
+            for l in old_links:
+                if l.source_id==id:db.delete(l)
+            if row.source_id==id:
+                replacement=next((l for l in remaining if l.is_primary),remaining[0] if remaining else None)
+                row.source_id=replacement.source_id if replacement else None
+                for l in remaining:l.is_primary=(l.source_id==row.source_id)
+            row.sources_revision+=1;row.revision+=1;row.updated_at=now()
+        db.flush()
     for d in drafts:
         d.source_id=None;d.revision+=1;d.updated_at=now()
         setting=db.get(Setting,docs.manual_review_key(d))
