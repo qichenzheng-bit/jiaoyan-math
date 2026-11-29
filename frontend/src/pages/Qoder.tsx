@@ -7,7 +7,7 @@ import './QoderCompact.css'
 import {useSearchParams} from 'react-router-dom'
 import QoderUsage from '../components/QoderUsage'
 type Login={state:string;url:string;detail:string}
-type Status={available:boolean;detail:string;verified_at?:number|null;login?:Login;auth_ui?:boolean;model_discovery?:boolean;worker_version?:number;retained_auth?:boolean;user_disconnected?:boolean;busy?:boolean}
+type Status={available:boolean;detail:string;verified_at?:number|null;login?:Login;auth_ui?:boolean;model_discovery?:boolean;worker_version?:number;cross_session_memory_disabled?:boolean;retained_auth?:boolean;user_disconnected?:boolean;busy?:boolean}
 type Catalog=ModelCatalog
 const date=(s:number)=>new Date(s*1000).toLocaleString()
 function officialUrl(value?:string){try{const u=new URL(value??'');return u.protocol==='https:'&&!u.username&&!u.password&&['qoder.cn','qoder.com.cn','qoder.com','aliyun.com','alibabacloud.com'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))?u.href:''}catch{return ''}}
@@ -95,6 +95,7 @@ export default function Qoder(){
  return <div className="model-center qoder-compact">
   <nav className="model-tabs" aria-label="模型管理功能">{([{id:'accounts',label:'账号授权'},{id:'models',label:'模型配置'}] as const).map(t=><button key={t.id} aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setMessage('');setError('')}}>{t.label}</button>)}</nav>
   {error&&<div className="model-feedback inline-error" role="alert">{error}</div>}{message&&<div className="model-feedback" role="status">{message}</div>}
+  {status?.available&&status.cross_session_memory_disabled!==true&&<p role="alert">独立 Qoder Worker 需要升级至版本 25，才能启用无跨会话记忆的聊天与工作模式。</p>}
   {tab==='accounts'&&<>
    <div className="model-account-grid">
     <section className="qoder-account"><div className="provider-head"><strong>Qoder CN</strong><span className={'provider-state '+(status?.verified_at?'is-verified':'')}>{connected}</span></div><div className="qoder-facts"><span>{status?.detail??'正在检测'}</span><span>常驻授权</span><span>最近验证：{status?.verified_at?date(status.verified_at):'—'}</span></div>

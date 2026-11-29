@@ -28,6 +28,11 @@ class LocalConnection(http.client.HTTPConnection):
         self.sock.connect(SOCKET)
 
 def request(method,path,body=None):
+    # Covers resumed/pending tasks too, not just the new chat/work endpoints.
+    if method=="POST" and path=="/agent/start":
+        status=request("GET","/status")
+        if status.get("cross_session_memory_disabled") is not True:
+            raise HTTPException(503,"请升级独立Qoder Worker至无跨会话记忆版本（25）")
     connection=LocalConnection("localhost",timeout=3 if method=="GET" else 48)
     try:
         connection.request(method,path,json.dumps(body,ensure_ascii=False).encode() if body is not None else None,{"Content-Type":"application/json"})

@@ -10,6 +10,8 @@ def test_chat_only_read_only_native_tools():
     assert all(not t["write"] for t in tools.values())
     assert "native_intake_review" not in tools and "native_attach" not in tools
     assert "original_read" not in tools
+    assert "history_search" not in tools
+    assert {"question_search","knowledge_search","source_search","original_search","document_search"} <= set(tools)
 
 def test_resume_only_same_user_completed_native_session(monkeypatch):
     messages=[SimpleNamespace(id="a",position=2,role="assistant",state="done"),
