@@ -148,6 +148,7 @@ def turn(ident:str,body:Turn,db:Session=Depends(get_db),user:User=Depends(curren
         rows=copied
     from app.core import native_chat
     if not status.get("native_agent"):raise HTTPException(503,"请升级Qoder Worker并验证原生SDK")
+    if status.get("cross_session_memory_disabled") is not True:raise HTTPException(503,"请升级独立Qoder Worker至无跨会话记忆版本（25）")
     return native_chat.begin_turn(db,s,rows,body,user,attached,refs,context,effort_args)
 @router.post("/sessions/{ident}/stop",dependencies=[Depends(require_origin)])
 def stop(ident:str,db:Session=Depends(get_db)):

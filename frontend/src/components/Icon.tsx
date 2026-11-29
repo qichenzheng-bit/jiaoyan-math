@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 const paths:Record<string,ReactNode>={
+ user:<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
+ info:<><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.5"/></>,
  camera:<><path d="M4 7h4l2-3h4l2 3h4v13H4Z"/><circle cx="12" cy="13" r="4"/></>,
  back:<path d="M20 12H4m6-6-6 6 6 6"/>,
  film:<><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4M17 8h4m-4 8h4"/><path d="m10 9 5 3-5 3Z"/></>,

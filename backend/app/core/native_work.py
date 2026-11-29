@@ -176,6 +176,7 @@ def begin(db,s,body,user):
     status=qoder.request("GET","/status")
     if not status.get("native_agent") or not status.get("chat_available"):
         raise HTTPException(503,"原生Agent需要升级Qoder Worker并验证SDK")
+    if status.get("cross_session_memory_disabled") is not True:raise HTTPException(503,"请升级独立Qoder Worker至无跨会话记忆版本（25）")
     if body.selected_id:w.material(db,s,body.selected_id)
     effort=qoder.assistant_effort(db,body.model,body.effort).get("effort","default")
     prior=next((r for r in reversed(s.agent_history or []) if r.get("native_session") and r.get("actor_id")==user.id),None)

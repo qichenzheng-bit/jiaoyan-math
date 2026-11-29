@@ -639,7 +639,7 @@ with sync_playwright() as p:
                     page.wait_for_url("**/intake")
                     page.locator("#workspace-navigation").get_by_role("link",name="教学制作",exact=True).click()
                     page.wait_for_url("**/project/creation")
-                    page.locator(".project-hub").get_by_role("heading",name="教学制作",exact=True).wait_for()
+                    page.locator(".project-hub").get_by_role("heading",name="我的教学资料",exact=True).wait_for()
                     for label in ("视频制作","组卷","组讲义","组教材"):
                         expect(page.locator(".project-hub").get_by_role("link",name=label,exact=True)).to_be_visible()
                     nav=page.locator("#workspace-navigation")
@@ -1321,6 +1321,13 @@ with sync_playwright() as p:
                     visit(page,path,selector)
                     expect(page.locator(selector).first).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), label
+                    if label=="settings":
+                        expect(page.locator(".settings-new-menu .settings-menu-row")).to_have_count(6)
+                        expect(page.get_by_text("AI 记忆与提示词管理",exact=True)).to_have_count(0)
+                        page.get_by_role("button",name="外观与显示",exact=False).click()
+                        expect(page.get_by_label("主题",exact=True)).to_be_visible()
+                        page.get_by_role("button",name="返回设置",exact=True).click()
+                        expect(page.locator(".settings-new-menu")).to_be_visible()
                     assert page.locator(".workspace > .topbar").evaluate("(el)=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1}"),label
                     if width==393:
                         page.evaluate("document.fonts.ready")

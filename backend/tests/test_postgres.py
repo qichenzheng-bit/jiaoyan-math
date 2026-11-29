@@ -724,7 +724,7 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         from app.api import qoder as chat_qoder
         worker_calls=[]
         def fake_worker(method,path,body=None):
-            if path=="/status": return {"chat_available":True,"native_agent":True}
+            if path=="/status": return {"chat_available":True,"native_agent":True,"cross_session_memory_disabled":True}
             if path=="/agent/start":
                 worker_calls.append(body)
                 return {"state":"running"}
@@ -1506,7 +1506,7 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         auto_calls=[];replies=[]
         call_id=str(uuid4())
         def auto_worker(method,path,body=None):
-            if path=="/status":return {"chat_available":True,"native_agent":True}
+            if path=="/status":return {"chat_available":True,"native_agent":True,"cross_session_memory_disabled":True}
             if path=="/agent/start":auto_calls.append(body);return {"state":"running"}
             if path.endswith("/tool-result"):replies.append(body);return {"state":"running"}
             if not replies:return {"state":"running","pending_tool":{"id":call_id,"name":"question_search","args":{"limit":2}}}
