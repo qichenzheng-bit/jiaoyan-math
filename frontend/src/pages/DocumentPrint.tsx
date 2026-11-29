@@ -299,7 +299,7 @@ function blockCss(rule:BlockStyle):CSSProperties{
 }
 function RichPrint({content,labels,blankWidth=0}:{content:string;labels:Map<string,string>;blankWidth?:number}){
  const raw=blankWidth>0?content.replaceAll('\\underline{\\qquad}','\\underline{\\hspace{'+blankWidth+'mm}}'):content
- if(!raw.includes('[[ref:'))return <ChatText content={raw}/>
+ if(!raw.includes('[[ref:'))return <MathText content={raw} preserveDisplay/>
  return <div className="layout-rich-reference">{raw.split(/(\[\[ref:[A-Za-z0-9_-]{1,100}\]\])/g).filter(Boolean).map((part,i)=>{
   const m=part.match(/^\[\[ref:([A-Za-z0-9_-]{1,100})\]\]$/)
   return m?(labels.has(m[1])?<a key={i} href={'#layout-block-'+m[1]} className="layout-cross-ref">{labels.get(m[1])}</a>:<span key={i} data-layout-reference-error="true">[失效引用：{m[1]}]</span>):<MathText key={i} compact content={part}/>

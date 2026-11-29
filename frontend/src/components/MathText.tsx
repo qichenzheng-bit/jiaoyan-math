@@ -36,23 +36,23 @@ function textNodes(value:string,compact:boolean):ReactNode[]{
   return <span key={i}>{line}</span>
  })
 }
-function nodes(content:string,compact:boolean):ReactNode[]{const tokens=mathTokens(content);return tokens.map((t,i)=>{
+function nodes(content:string,compact:boolean,preserveDisplay=false):ReactNode[]{const tokens=mathTokens(content);return tokens.map((t,i)=>{
  if(t.kind==='math'){
   // AMS display wrappers are normalized for KaTeX without changing the stored formula.
   const latex=t.value
-  return <MathFormula key={i} latex={latex} display={false} />
+  return <MathFormula key={i} latex={latex} display={preserveDisplay&&!compact&&!!t.display} />
  }
  if(t.kind==='image'){const image=inlineImage(t.value);return image?<span key={i} className={'stored-inline-image'+(compact?' compact':'')} style={{width:compact?undefined:image.width+'%'}}><img src={image.url} alt="配图" loading="lazy"/></span>:<span key={i}>{t.value}</span>}
- if(t.kind==='bold')return <strong key={i}>{nodes(t.value,compact)}</strong>
+ if(t.kind==='bold')return <strong key={i}>{nodes(t.value,compact,preserveDisplay)}</strong>
  if(t.kind==='code')return <code key={i}>{t.value}</code>
  if(t.kind==='pre')return compact?<code key={i}>{t.value}</code>:<pre key={i}><code>{t.value}</code></pre>
  // Join a legacy display formula to introductory prose, but retain genuine paragraph boundaries.
  let value=t.value
- if(tokens[i+1]?.kind==='math'&&tokens[i+1].display&&/[\u4e00-\u9fff，：、]$/.test(value.trimEnd()))value=value.replace(/\s+$/,' ')
+ if(!preserveDisplay&&tokens[i+1]?.kind==='math'&&tokens[i+1].display&&/[\u4e00-\u9fff，：、]$/.test(value.trimEnd()))value=value.replace(/\s+$/,' ')
  return <span key={i}>{textNodes(value,compact)}</span>
 })}
-export function MathText({content,compact=false}:{content?:string|null;compact?:boolean}){
- return compact?<span className="math-text-inline">{nodes(content??'',true)}</span>:<div className="chat-rich math-text-block">{nodes(content??'',false)}</div>
+export function MathText({content,compact=false,preserveDisplay=false}:{content?:string|null;compact?:boolean;preserveDisplay?:boolean}){
+ return compact?<span className="math-text-inline">{nodes(content??'',true)}</span>:<div className="chat-rich math-text-block">{nodes(content??'',false,preserveDisplay)}</div>
 }
 // Native option elements cannot display KaTeX HTML. Use this controlled picker for mathematical names.
 export function MathChoice({value,onChange,options,disabled=false,label='选择',placeholder='请选择'}:{value:string;onChange:(v:string)=>void;options:{value:string;label:string}[];disabled?:boolean;label?:string;placeholder?:string}){
