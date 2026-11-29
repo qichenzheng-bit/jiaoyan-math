@@ -212,6 +212,10 @@ def answer(route):
         rows=[source] if q.get("kind")==["source"] else items
         if q.get("bank_summary")==["true"]:rows=[{**r,"bank_summary":{"source_count":2 if i==0 else 1,"source_title":source["title"],"method_count":2 if i==0 else 1,"has_answer":bool(r.get("answer")),"has_solution":bool(r.get("solution"))}} for i,r in enumerate(rows)]
         result={"items":[{"id":r["id"],"revision":r["revision"]} for r in rows] if q.get("selection_only")==["true"] else rows,"total":len(rows)}
+    if p.startswith("/resources/") and p.endswith("/sources"):
+        result={"revision":1,"items":[]}
+    if p.startswith("/knowledge/resources/"):
+        result={"revision":1,"items":[]}
     if p=="/knowledge/browse":
         pool=[p for p in points if p["subject"]==q.get("subject",[""])[0]]
         ids={p["id"] for p in pool}
@@ -719,18 +723,19 @@ with sync_playwright() as p:
                     expect(page.locator(".bank-bulk-counts")).to_contain_text("可执行 1")
                     page.get_by_role("button",name="返回题库",exact=False).click()
                     page.get_by_role("button",name="取消选择",exact=True).click()
-                    page.get_by_role("checkbox",name="选择 QDEMO0001").check()
-                    page.get_by_role("button",name="加入选题清单",exact=True).first.click()
-                    expect(page.locator(".bank-cart-item")).to_have_count(1)
-                    page.get_by_role("button",name="返回题库",exact=False).click()
-                    page.get_by_role("button",name="选题清单",exact=True).click()
-                    expect(page.locator(".bank-cart-item")).to_have_count(1)
-                    page.locator(".bank-tool-actions select").select_option("video")
-                    page.get_by_role("button",name="确认选题",exact=True).click()
-                    with page.expect_request(lambda req:req.url.endswith("/video/projects") and req.method=="POST") as queued_video:
-                        page.get_by_role("button",name="加入视频项目队列（1）",exact=True).click()
-                    assert queued_video.value.post_data_json["resource_id"]==items[0]["id"]
-                    page.locator(".video-work").wait_for()
+                    expect(page.get_by_role("button",name="加入选题清单",exact=True)).to_have_count(0)
+                    expect(page.get_by_role("button",name="选题清单",exact=True)).to_have_count(0)
+                    expect(page.locator(".bank-detail").get_by_role("link",name="制作视频")).to_have_count(0)
+                    expect(page.locator(".bank-detail").get_by_role("button",name="删除题目",exact=True)).to_be_visible()
+                    expect(page.locator(".bank-detail .katex-display")).to_have_count(0)
+                    page.get_by_role("button",name="编辑标签",exact=True).click()
+                    sheet=page.get_by_role("dialog",name="选择知识标签")
+                    expect(sheet).to_be_visible()
+                    expect(sheet.get_by_role("button",name="新增知识标签",exact=False)).to_be_visible()
+                    sheet.get_by_role("button",name="关闭",exact=True).click()
+                    page.get_by_role("button",name="关联其他来源",exact=False).click()
+                    expect(page.get_by_role("dialog",name="关联来源").get_by_label("搜索已有来源")).to_be_visible()
+                    page.get_by_role("dialog",name="关联来源").get_by_role("button",name="关闭",exact=True).click()
                 if name=="25-word-ai":
                     page.locator(".manual-word-work").wait_for()
                     expect(page.locator(".manual-word-matches")).to_have_count(0)

@@ -297,7 +297,7 @@ def cart(db,user):
     return read_setting(db,cart_key(user),{"revision":0,"ids":[]})
 def cart_view(db,user):
     state=cart(db,user);rows={r.id:r for r in db.scalars(select(R).where(R.id.in_(state["ids"])))}
-    return {**state,"items":[bank.view(rows[i]) for i in state["ids"] if i in rows]}
+    return {**state,"ids":[i for i in state["ids"] if i in rows and not rows[i].archived],"items":[bank.view(rows[i]) for i in state["ids"] if i in rows and not rows[i].archived]}
 @router.get("/cart")
 def get_cart(db:Session=Depends(get_db),user:User=Depends(current_user)):return cart_view(db,user)
 @router.put("/cart",dependencies=write)

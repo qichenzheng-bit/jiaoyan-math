@@ -21,7 +21,6 @@ import './print-doc.css'
 import './studio.css'
 import './cover.css'
 import './legacy-ui.css'
-import './math-content.css'
 
 /* Shared design system, then ordered compatibility blocks. Keep cascade order until each feature is migrated. */
 import './design-system.css'
@@ -48,6 +47,7 @@ import './styles/layout/chat-conversation.css'
 import './styles/layout/persistent-work.css'
 import './styles/layout/responsive-guardrails.css'
 import './styles/layout/phone-workspace.css'
+import './math-content.css'
 
 // Remove obsolete recovery caches from earlier V1 builds; no draft JSON export.
 try{for(const key of Object.keys(sessionStorage))if(key.startsWith('wg-doc-recovery:'))sessionStorage.removeItem(key)}catch{}
