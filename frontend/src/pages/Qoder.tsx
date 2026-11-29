@@ -4,6 +4,7 @@ import {api} from '../auth'
 import {getModelCatalog,invalidateModelCatalog,clearModelChoices} from '../components/modelCatalog'
 import {effortOptions as sharedEffortOptions,effortLabel as sharedEffortLabel,type ModelCatalog} from '../components/ReasoningEffort'
 import './QoderCompact.css'
+import {useSearchParams} from 'react-router-dom'
 import QoderUsage from '../components/QoderUsage'
 type Login={state:string;url:string;detail:string}
 type Status={available:boolean;detail:string;verified_at?:number|null;login?:Login;auth_ui?:boolean;model_discovery?:boolean;worker_version?:number;retained_auth?:boolean;user_disconnected?:boolean;busy?:boolean}
@@ -12,14 +13,16 @@ const date=(s:number)=>new Date(s*1000).toLocaleString()
 function officialUrl(value?:string){try{const u=new URL(value??'');return u.protocol==='https:'&&!u.username&&!u.password&&['qoder.cn','qoder.com.cn','qoder.com','aliyun.com','alibabacloud.com'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))?u.href:''}catch{return ''}}
 
 export default function Qoder(){
+ const [params]=useSearchParams()
  const [status,setStatus]=useState<Status>(),[catalog,setCatalog]=useState<Catalog>(),[saved,setSaved]=useState('Auto'),[draft,setDraft]=useState('Auto'),[editing,setEditing]=useState(false),[videoSaved,setVideoSaved]=useState('Auto'),[videoDraft,setVideoDraft]=useState('Auto')
  const [effort,setEffort]=useState('default'),[videoEffort,setVideoEffort]=useState('default'),[savedEffort,setSavedEffort]=useState('default'),[savedVideoEffort,setSavedVideoEffort]=useState('default')
- const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(''),[tab,setTab]=useState<'accounts'|'models'>('accounts')
+ const [message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(''),[tab,setTab]=useState<'accounts'|'models'>(()=>params.get('tab')==='models'?'models':'accounts')
  const [showQuota,setShowQuota]=useState(false)
  const alive=useRef(true), pending=useRef(false), loginRevision=useRef(0), autoDiscovered=useRef(false), authInput=useRef<HTMLInputElement>(null)
  const authUrl=officialUrl(status?.login?.url)
  const legacyWorker=Boolean(status?.available&&status.auth_ui&&Number(status.worker_version??0)<6)
  const waiting=status?.login?.state==='starting'||status?.login?.state==='waiting'
+ useEffect(()=>{setTab(params.get('tab')==='models'?'models':'accounts')},[params])
  const options=catalog?.models??[]
  const selected=options.find(m=>m.id===saved)
  const effortOptions=(id:string,video=false)=>sharedEffortOptions(catalog,id,video)

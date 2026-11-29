@@ -45,6 +45,7 @@ export const workspaceGroups:WorkspaceGroup[]=[
 
 export function workspaceParent(path:string,search:string):string{
  const params=new URLSearchParams(search)
+ if(path==='/qoder'&&params.has('tab'))return '/settings'
  if(path==='/selection')return '/project/creation'
  if(path.startsWith('/project/'))return '/'
  if(path==='/original-library')return '/intake'
