@@ -254,18 +254,18 @@ def register(name, description, handler, fields=(), *, fixed=None, write=False, 
 
 
 register("question_search", "题库精准筛选；返回真实记录及分页信息", resources.listing,
-         ("subject","q","chapter","question_type","difficulty","source_id","source_ids","knowledge_id","knowledge_ids","year_from","year_to","method_name","limit","offset"),
+         ("subject","q","chapter","question_type","difficulty","source_id","source_ids","knowledge_id","knowledge_ids","year_from","year_to","method_name","catalog_type","catalog_name","catalog_institution","catalog_category","catalog_code","catalog_year","catalog_exam","catalog_author","catalog_publisher","catalog_edition","catalog_volume","limit","offset"),
          fixed={"kind":"question","archived":False,"compact":True,"bank_summary":True})
 register("formula_search", "按LaTeX公式结构检索真实候选题；不是数学等价性证明",formula_search,("body",))
 register("knowledge_search", "检索录入的知识单元，不是知识标签或视频知识点", resources.listing,
-         ("subject","q","chapter","unit_type","limit","offset"), fixed={"kind":"knowledge","archived":False})
+         ("subject","q","chapter","unit_type","source_id","source_ids","catalog_type","catalog_name","catalog_institution","catalog_category","catalog_code","catalog_year","catalog_exam","catalog_author","catalog_publisher","catalog_edition","catalog_volume","limit","offset"), fixed={"kind":"knowledge","archived":False})
 register("resource_read", "读取真实题目或知识单元及对应答案解析或证明", resources.read, ("id",))
 register("related_questions", "根据真实题干、解法与标签查询相关题目候选，不代表重复题", documents.related_questions, ("body",))
 register("resource_methods", "读取已有解法", resources.methods, ("id",))
 register("resource_sources", "读取题目来源", resources.list_sources, ("id",))
 register("tag_search", "检索知识图谱标签", knowledge.list_points, ("q","subject","limit","offset"))
 register("tag_neighbors", "读取知识标签关联", knowledge.tag_neighbors, ("id","limit","offset"))
-register("source_search", "检索来源记录", resources.listing, ("q","subject","exam_type","source_type","catalog_institution","catalog_year","limit","offset"), fixed={"kind":"source","archived":False})
+register("source_search", "检索来源记录", resources.listing, ("q","subject","exam_type","source_type","catalog_type","catalog_name","catalog_institution","catalog_category","catalog_code","catalog_year","catalog_exam","catalog_author","catalog_publisher","catalog_edition","catalog_volume","limit","offset"), fixed={"kind":"source","archived":False})
 register("source_read", "读取来源信息", source_catalog.read, ("id",))
 register("source_questions", "读取指定来源的题目", bank_work.source_questions, ("id","offset","limit"))
 register("source_statistics", "按来源、年份、院校等统计题目实际附带的知识标签", source_catalog.statistics, ("body",))

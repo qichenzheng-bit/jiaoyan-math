@@ -81,7 +81,7 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         assert no_progress.json()=={"items":[],"original_question_total":None}
         assert created_doc["blocks"][0]["content"]=="卷头说明"
         assert created_doc["subject"]==""
-        assert client.get("/api/resources/"+created_doc["source_id"]).json()["subject"]==""
+        assert client.get("/api/resources/"+created_doc["source_id"]).json()["subject"]=="高等数学"
         assert client.get("/api/resources/"+created_doc["source_id"]).json()["source_type"]=="exam"
         assert client.post("/api/documents/setup",headers=origin,json={"title":"UI录入测试","source_type":"exam","subject":"高等数学","exam_type":"数学一","year":"2026","intro":"卷头说明"}).status_code==409
         assert client.post("/api/documents/setup",headers=origin,json={"title":"UI录入测试","source_type":"exam","subject":"高等数学","exam_type":"数学一","year":"2026","intro":"不同备注"}).status_code==409
@@ -1352,6 +1352,14 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         unbound_file=client.post(version_url+"/"+association["items"][0]["id"]+"/unbind",headers=origin,json={"revision":association["revision"]})
         assert unbound_file.status_code==200,unbound_file.text
         assert not unbound_file.json()["items"][0]["active"]
+        original_url="/api/source-catalog/sources/"+fixture_source["id"]+"/original"
+        initial=client.get(original_url).json()
+        bound=client.put(original_url,headers=origin,json={"revision":initial["revision"],"file_id":fixture_file["id"]})
+        assert bound.status_code==200,bound.text
+        assert bound.json()["file"]["file_id"]==fixture_file["id"] and bound.json()["legacy_count"]==1
+        removed=client.put(original_url,headers=origin,json={"revision":bound.json()["revision"],"file_id":None})
+        assert removed.status_code==200 and removed.json()["file"] is None
+        assert client.get(original_url).json()["legacy_count"]==0
         assert client.get("/api/source-catalog/sources/"+fixture_source["id"]+"/file-progress").json()==p
         assert client.get("/api/resources/"+fixture_source["id"]).status_code==200
 

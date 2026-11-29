@@ -182,6 +182,9 @@ def answer(route):
     if p=="/files" and route.request.method=="POST":
         name=q.get("name",["demo.tex"])[0]
         result={"id":"12345678-1234-4321-8765-123456789abc","name":name,"media_type":"image/png","previewable":True} if name.endswith(".png") else {"id":"file-demo","name":name,"media_type":"text/plain","previewable":False}
+    if p=="/bank/sources/source-preview/questions":result={"source":source,"total":2,"question_count":2,"items":[{**items[0],"original_question_number":"29.1"},{**items[1],"original_question_number":"29.2"}]}
+    if p=="/source-catalog/sources/source-preview/content-statistics":result={"question_count":2,"knowledge_count":1,"items":[{"id":"p3","name":"重要极限","subject":"高等数学","question_count":1,"resource_count":1}],"question_types":[{"name":"解答题","count":2}],"difficulties":[{"name":"未设置","count":2}]}
+    if p=="/source-catalog/sources/source-preview/original":result={"revision":0,"archived":False,"file":None,"legacy_count":0}
     if p=="/source-catalog/statistics/scopes":result={"items":[]}
     if p=="/files/agent-pdf/document-preview":result={"total_units":100}
     if p in ("/files/agent-pdf/document-preview/page","/workspaces/agent-work-demo/materials/agent-material/page"):
@@ -416,15 +419,15 @@ with sync_playwright() as p:
                     expect(page.get_by_label("搜索资料",exact=True)).to_have_value("")
                     expect(page.locator(".intake-record")).to_have_count(1)
                 if name=="16-intake-document":
-                    expect(page.get_by_text("整份资料不限定科目，逐条填写科目。",exact=True)).to_be_visible()
+                    expect(page.get_by_text("每道题仍可单独填写实际科目。",exact=True)).to_be_visible()
                     page.get_by_role("button",name="试卷",exact=True).click()
                     expect(page.get_by_label("考试年份")).to_be_visible()
                     page.get_by_role("button",name="其他",exact=True).click()
-                    expect(page.get_by_label("资料来源")).to_be_visible()
+                    expect(page.get_by_label("来源链接")).to_be_visible()
                     assert page.get_by_label("默认科目",exact=True).count()==0
                     page.get_by_role("button",name="复用已有来源").click()
                     page.get_by_label("选择来源资料",exact=True).first.click()
-                    page.locator(".math-choice-options").get_by_role("button").filter(has_text="SDEMO0001").click()
+                    page.locator(".math-choice-options").get_by_role("button").filter(has_text=source["title"]).click()
                     expect(page.locator(".source-selected")).to_be_visible()
                     assert page.get_by_label("录入批次名称").input_value()==source["title"]
                     capture(page,path=str(OUT/"21-source-reuse.png"),full_page=False)
@@ -1718,7 +1721,11 @@ with sync_playwright() as p:
             assert not page.locator(".nav.open").count()
             visit(page,"/sources",".bank-row")
             page.locator(".bank-row").first.click()
-            page.get_by_role("button",name="资源更多操作",exact=True).click()
+            expect(page.locator(".source-question-list article")).to_have_count(2)
+            expect(page.locator(".source-question-list article").first).to_contain_text("29.1")
+            page.locator(".source-content-browser").get_by_role("button",name="管理来源",exact=True).click()
+            expect(page.get_by_role("button",name="删除来源",exact=True)).to_be_visible()
+            expect(page.get_by_role("button",name="绑定原始资料",exact=True)).to_be_visible()
             page.get_by_role("link",name="导出 PDF",exact=True).click()
             page.wait_for_url("**/source-print/source-preview")
             expect(page.get_by_role("button",name="打印 / 保存为 PDF",exact=True)).to_have_count(0)

@@ -236,10 +236,11 @@ def listing(kind:Kind|None=None,subject:str="",q:str=Query("",max_length=200),ch
     if difficulty: filters.append(TeachingResource.difficulty==difficulty)
     if year_from and year_to and year_from>year_to:raise HTTPException(422,"起始年份不能大于结束年份")
     bank_query=kind=="question" and bank_summary
-    if source_id and not bank_query: filters.append(or_(TeachingResource.source_id==source_id,TeachingResource.id.in_(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==source_id))))
+    if source_id and not bank_query and not catalog_requested: filters.append(or_(TeachingResource.source_id==source_id,TeachingResource.id.in_(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==source_id))))
     if knowledge_id: filters.append(TeachingResource.id.in_(select(ResourceKnowledgeLink.resource_id).where(ResourceKnowledgeLink.knowledge_id==knowledge_id)))
     if kind!="source" and not bank_query and (source_ids or origin_type or origin_chapter or catalog_requested):
         sources=select(TeachingResource.id).where(TeachingResource.kind=="source",TeachingResource.archived==False)
+        if source_id:sources=sources.where(TeachingResource.id==source_id)
         if source_ids:sources=sources.where(TeachingResource.id.in_(source_ids[:100]))
         if origin_type:sources=sources.where(TeachingResource.source_type==origin_type)
         sources=sources.where(*catalog_constraints(TeachingResource))

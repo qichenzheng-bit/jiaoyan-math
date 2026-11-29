@@ -579,3 +579,21 @@ def replace_original(id:str,body:OriginalBinding,db:Session=Depends(get_db),user
     state["revision"]+=1
     store_binding_state(db,id,state);audit(db,"source.original.replace",user.id);db.commit()
     return original_view(db,r)
+
+@router.get("/sources/{id}/content-statistics")
+def content_statistics(id:str,limit:int=Query(100,ge=1,le=100),offset:int=Query(0,ge=0),db:Session=Depends(get_db)):
+    from app.models import ResourceSourceLink,ResourceKnowledgeLink,KnowledgePointCatalog
+    source(db,id)
+    linked=or_(Resource.source_id==id,Resource.id.in_(select(ResourceSourceLink.resource_id).where(ResourceSourceLink.source_id==id)))
+    questions=select(Resource.id).where(linked,Resource.kind=="question",Resource.archived==False)
+    all_resources=select(Resource.id).where(linked,Resource.kind.in_(("question","knowledge")),Resource.archived==False)
+    qcount=db.scalar(select(func.count()).select_from(questions.subquery()))
+    by_type=func.coalesce(func.nullif(Resource.question_type,""),"未分类")
+    by_difficulty=func.coalesce(func.nullif(Resource.difficulty,""),"未设置")
+    def counts(column):
+        rows=db.execute(select(column.label("name"),func.count().label("count")).where(Resource.id.in_(questions)).group_by(column).order_by(func.count().desc(),column))
+        return [dict(x) for x in rows.mappings()]
+    tags=select(KnowledgePointCatalog.id,KnowledgePointCatalog.name,KnowledgePointCatalog.subject,func.count(func.distinct(ResourceKnowledgeLink.resource_id)).label("resource_count"),func.count(func.distinct(ResourceKnowledgeLink.resource_id)).filter(ResourceKnowledgeLink.resource_id.in_(questions)).label("question_count")).join(ResourceKnowledgeLink,ResourceKnowledgeLink.knowledge_id==KnowledgePointCatalog.id).where(ResourceKnowledgeLink.resource_id.in_(all_resources)).group_by(KnowledgePointCatalog.id,KnowledgePointCatalog.name,KnowledgePointCatalog.subject)
+    total=db.scalar(select(func.count()).select_from(tags.subquery()))
+    items=[dict(x) for x in db.execute(tags.order_by(func.count(func.distinct(ResourceKnowledgeLink.resource_id)).desc(),KnowledgePointCatalog.name,KnowledgePointCatalog.id).offset(offset).limit(limit)).mappings()]
+    return {"question_count":qcount,"knowledge_count":total,"items":items,"question_types":counts(by_type),"difficulties":counts(by_difficulty)}
