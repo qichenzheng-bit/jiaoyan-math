@@ -369,3 +369,45 @@ def test_native_resume_cannot_cross_workspace_or_owner(tmp_path,monkeypatch):
     with pytest.raises(ValueError):worker.check_native_resume(a,2,sid)
     with pytest.raises(ValueError):worker.check_native_resume(b,1,sid)
     with pytest.raises(ValueError):worker.check_native_resume(a,1,str(uuid4()))
+
+
+def test_credit_ledger_groups_video_and_does_not_count_unknown_as_zero(tmp_path,monkeypatch):
+    monkeypatch.setattr(worker.Path,"home",lambda:tmp_path)
+    from uuid import uuid4
+    group=str(uuid4())
+    def call(kind,credits):
+        job={"id":str(uuid4()),"state":"running"}
+        worker.credit_start(job,{"model":"Auto","effort":"default","credit_group":group},kind)
+        worker.credit_event(job,{"type":"result","total_credits":credits,"usage":{"credits":999}})
+        job["state"]="done"
+        worker.credit_save(job)
+        worker.credit_save(job)
+        return job
+    call("video_generate",2.5)
+    call("video_generate",1.25)
+    status,result=worker.credit_ledger("kind=video_generate")
+    assert status==200 and result["total"]==1
+    assert result["rows"][0]["credits"]==3.75
+    assert result["rows"][0]["calls"]==2
+    call("video_generate",None)
+    status,result=worker.credit_ledger("kind=video_generate")
+    assert result["rows"][0]["credits"] is None
+    assert result["known_credits"]==3.75 and result["unknown_calls"]==1
+    assert worker.credit_ledger("kind=video_edit")[1]["total"]==0
+    assert worker.credit_number(True) is None
+    assert worker.credit_number(float("nan")) is None
+    assert worker.credit_number(-1) is None
+    assert worker.credit_number(0)==0
+
+def test_credit_ledger_classifies_intake_and_survives_worker_restart(tmp_path,monkeypatch):
+    monkeypatch.setattr(worker.Path,"home",lambda:tmp_path)
+    from uuid import uuid4
+    job={"id":str(uuid4()),"state":"running"}
+    worker.credit_start(job,{"model":"Auto"},"work")
+    worker.credit_intake_kind(job,"native_intake_review",{"items":[{"kind":"knowledge"}]})
+    assert worker.credit_ledger("kind=knowledge")[1]["total"]==1
+    worker.credit_intake_kind(job,"native_intake_review",{"items":[{"kind":"question"}]})
+    assert worker.credit_ledger("kind=mixed_intake")[1]["total"]==1
+    worker.credit_recover()
+    row=worker.credit_ledger("")[1]["rows"][0]
+    assert row["running"]==0 and row["unsuccessful"]==1 and row["credits"] is None
