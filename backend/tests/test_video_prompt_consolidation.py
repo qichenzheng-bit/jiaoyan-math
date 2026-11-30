@@ -222,3 +222,27 @@ def test_deduplicated_teaching_rules_keep_core_requirements():
                     assert phrase in prompt
                 assert prompt.count("## 自适应深度") == 1
     assert "仅擦除无后续依赖且不具总结价值的演算、答案及框选" in bundle.entry("shared/12_summary.md")
+
+
+def test_deduplicated_business_rules_preserve_lesson_scope():
+    question = bundle.shared_specs("question")
+    assert "题库单选、多选、综合题是管理分类" in question
+    assert "知识单元本身是核心教学对象" not in question
+    for typ in ("with_proof", "without_proof", "auto"):
+        scoped = bundle.knowledge_rules(typ)
+        for phrase in (
+            "知识单元本身是核心教学对象",
+            "存在关联题时必须从中选1～2道",
+            "不得另行生成、搜索其他题",
+            "无关联时自拟1～2道简单例题",
+            "有关联但资料缺失，不得当作无关联",
+            "每道关联或自拟例题均须完整大字展示、准确读题",
+            "不因路径选择改变含证明与无证明课程的范围",
+            "教学路径收束与方法迁移（知识单元）",
+        ):
+            assert phrase in scoped
+        assert scoped.count("## 关联例题") == 1
+        assert ("# 含证明专项" in scoped) == (typ != "without_proof")
+        assert ("# 无证明专项" in scoped) == (typ != "with_proof")
+    assert "以录入证明为依据，不擅自更换核心路径" in bundle.knowledge_rules("with_proof")
+    assert "不擅自添加正式证明，允许帮助理解的解释性计算和公式变形" in bundle.knowledge_rules("without_proof")
