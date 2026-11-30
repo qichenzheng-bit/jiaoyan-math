@@ -708,6 +708,25 @@ def test_migration_and_login(tmp_path, monkeypatch, capsys):
         assert [r["original_question_number"] for r in ordered["items"]]==["10","11"]
         assert client.post("/api/bank/questions/"+seed["id"]+"/occurrences",headers=origin,json=loc_body).status_code==409
         assert client.get("/api/bank/questions/"+seed["id"]+"/history").json()[0]["kind"]=="occurrence_add"
+        # Editing the registered question saves source-specific numbers atomically.
+        current=client.get("/api/resources/"+seed["id"]).json()
+        source_a_link=next(l for l in loc_added.json()["items"] if l["source_id"]==source_a["id"])
+        first=next(o for o in source_a_link["occurrences"] if o["original_question_number"]=="10")
+        source_number_edits=[
+            {"source_id":source_a["id"],"provenance_role":"original","document_id":first["document_id"],"item_uid":first["item_uid"],"original_question_number":"12"},
+            {"source_id":source_b["id"],"provenance_role":"original","original_question_number":"29.5"},
+        ]
+        number_saved=client.put("/api/resources/"+seed["id"],headers=origin,json={**current,"source_number_edits":source_number_edits})
+        assert number_saved.status_code==200,number_saved.text
+        assert number_saved.json()["code"]==current["code"]
+        assert number_saved.json()["sources_revision"]==current["sources_revision"]+1
+        positions=client.get("/api/bank/sources/"+source_a["id"]+"/questions").json()["items"]
+        assert [r["original_question_number"] for r in positions]==["11","12"]
+        assert positions[0]["page_start"]==3
+        other=client.get("/api/bank/sources/"+source_b["id"]+"/questions").json()["items"]
+        assert any(r["id"]==seed["id"] and r["original_question_number"]=="29.5" for r in other)
+        assert client.put("/api/resources/"+seed["id"],headers=origin,json={**current,"source_number_edits":source_number_edits}).status_code==409
+
         compact=client.get("/api/resources",params={"kind":"question","bank_summary":True,"compact":True,"q":seed["code"]}).json()["items"][0]
         assert "answer" not in compact and "solution" not in compact and compact["content"]
         sel=client.get("/api/resources",params={"kind":"question","bank_summary":True,"selection_only":True,"q":seed["code"]}).json()
