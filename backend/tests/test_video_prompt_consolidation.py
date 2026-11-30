@@ -196,3 +196,29 @@ def test_research08_synchronization_and_static_contract():
     assert "不截断分式、上下标及适用条件" in bundle.entry("examples/technical/C09_speech.md")
     assert "不重画原区域" in bundle.entry("examples/teaching/B12_integral_scan.md")
     assert "静态恢复完整题干" in bundle.entry("examples/technical/C10_scene_restore.md")
+
+
+def test_deduplicated_teaching_rules_keep_core_requirements():
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
+        for variant in [rules, *rules.get("resolved_scopes", {}).values()]:
+            for key in ("system", "repair_system", "editor_system"):
+                if key not in variant:
+                    continue
+                prompt = variant[key]
+                for phrase in (
+                    "正式计算或证明前进行思维引导",
+                    "每个小问正式求解前必须有针对当前设问的思维引导",
+                    "在执行前说明为什么这样做、如何想到以及具体构造依据",
+                    "首次实际使用前或使用处引入",
+                    "首次实际应用完成",
+                    "多选题必须对全部选项建立充分的数学判断依据",
+                    "每个小问涉及尚未讲解的核心知识点时，必须",
+                    "不以提醒替代",
+                    "不以等号连接非等价命题",
+                    "不把一问的特殊假设无依据地推广到其他小问",
+                ):
+                    assert phrase in prompt
+                assert prompt.count("## 自适应深度") == 1
+    assert "仅擦除无后续依赖且不具总结价值的演算、答案及框选" in bundle.entry("shared/12_summary.md")
