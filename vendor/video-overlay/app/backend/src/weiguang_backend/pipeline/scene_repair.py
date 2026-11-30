@@ -29,13 +29,14 @@ from .scene_codegen import (
 )
 from .scene_model_call import invoke_scene_model
 from .scene_repair_support import (
-    MAX_ROUNDS, RepairReport, _current_sources, _failed_scenes,
-    _merge, _repair_prompt, _signature, _write_report,
+    MAX_ROUNDS, RepairReport, _current_sources,
+    _repair_prompt, _signature, _write_report,
     save_repair_draft, merge_static_repair,
 )
 from .source_assets import LessonSource
 from .prompt_bundle import repair_system
 from .cue_normalization import normalize_cue_blocks
+from .scene_output import scene_file_names
 
 
 class SceneRepairFailed(RuntimeError):
@@ -123,7 +124,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
         if log:
             log("修复", f"AI 正在修复代码（第 {round_index} 轮）")
         try:
-            user = _repair_prompt(source, last_errors + ([feedback] if feedback else []), previous, fps=fps,
+            user = _repair_prompt(source, ([feedback] if feedback else []) + last_errors, previous, fps=fps,
                                   watermark_style=watermark_style)
             response = invoke_scene_model(
                 client,
@@ -133,7 +134,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
             )
         except Exception as exc:
             err_msg = f"SCENE_REPAIR_CALL_FAILED: {type(exc).__name__}: {exc}"
-            _write_report(folder, report, ok=False, errors=[err_msg])
+            _write_report(folder, report, ok=False, errors=[err_msg] + last_errors)
             raise SceneRepairFailed(err_msg, report.to_dict()) from exc
         text = response.text
         seconds = response.seconds
@@ -151,6 +152,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
                 log("校验", f"第 {round_index} 轮失败：{feedback}")
             continue
         merged = normalize_cue_blocks(merged, log=log)
+        merged = [(name, code) for name, (_, code) in zip(scene_file_names(merged), merged)]
         # Persist the actual candidate before validation. A failing candidate is
         # still the basis of the following targeted repair, never the first draft.
         save_repair_draft(folder, merged)
@@ -188,7 +190,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
         _write_report(folder, report, ok=True)
         return generated
 
-    _write_report(folder, report, ok=False, errors=last_errors)
+    _write_report(folder, report, ok=False, errors=last_errors + ([feedback] if feedback else []))
     raise SceneRepairFailed(
         f"SCENE_REPAIR_EXHAUSTED: {MAX_ROUNDS} 轮仍未通过；最后错误："
         + (last_errors[0][:200] if last_errors else "unknown"),
