@@ -161,7 +161,7 @@ def source_questions(id:str,offset:int=Query(0,ge=0),limit:int=Query(30,ge=1,le=
     """
     totals=db.execute(text(cte+" SELECT count(*) AS total,count(DISTINCT id) AS questions FROM unique_positions"),{"sid":id}).one()
     number="CASE WHEN p.original_question_number ~ '^[0-9]{1,9}([.][0-9]{1,9})*$' THEN string_to_array(p.original_question_number,'.')::int[] END"
-    order=number+" NULLS LAST,p.page_start NULLS LAST" if s.source_type=="exam" else "p.page_start NULLS LAST,"+number+" NULLS LAST"
+    order=number+" NULLS LAST,NULLIF(p.original_question_number,'') NULLS LAST,p.page_start NULLS LAST"
     sql=cte+" SELECT p.id,p.code,r.title,r.content,r.answer,r.solution,r.question_data,r.question_type,p.document_id,p.item_uid,p.original_question_number,p.page_start,p.page_end,p.chapter FROM unique_positions p JOIN teaching_resources r ON r.id=p.id ORDER BY "+order+",p.chapter,p.id,p.item_uid NULLS LAST LIMIT :limit OFFSET :offset"
     positions=[dict(x) for x in db.execute(text(sql),{"sid":id,"limit":limit,"offset":offset}).mappings()]
     return {"source":bank.view(s),"total":totals.total,"question_count":totals.questions,"items":positions}
