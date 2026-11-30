@@ -24,3 +24,6 @@ tracker=ValueTracker(0.3); sweep=always_redraw(lambda:Line(axes.c2p(tracker.get_
 读题后先说明：换序不改变积分区域，须重新确定内外层变量的范围。由原积分限写 \(D=\{(x,y):0\le x\le1,\ x^2\le y\le x\}\)，在同一坐标系依次画出 \(y=x^2,y=x\)，解 \(x^2=x\) 得交点 \((0,0),(1,1)\)，再标记区域。
 核心知识：换序时保持同一积分区域，在适用的可积及换序条件下重新表示区域。固定 \(y\in[0,1]\)，作水平扫描线，左端由 \(y=x\) 得 \(x=y\)，右端由 \(y=x^2\) 结合 \(x\ge0\) 得 \(x=\sqrt y\)。扫描线端点随 \(y\) 同步变化。Manim 局部参考（axes 已定义）：tracker=ValueTracker(0.3); sweep=always_redraw(lambda:Line(axes.c2p(tracker.get_value(),tracker.get_value()),axes.c2p(tracker.get_value()**0.5,tracker.get_value()),color="#B91C1C"))；扫描保持在有效区间，端点重合时按需隐去退化线段。
 将图像关系转化为 \(D=\{(x,y):0\le y\le1,\ y\le x\le\sqrt y\}\)，故 \(I=\int_0^1\mathrm dy\int_y^{\sqrt y} f(x,y)\,\mathrm dx\)。不能只交换微分符号；重点讲边界与变量范围，不强制独立幕，不把图像当作换序定理的证明。
+
+## 07.4–07.6 区域图的使用与分层参考
+区域划分、上下边界或换序关系承担实际推理任务时使用积分区域图；直接计算已给定积分限且无区域分析需求时不强制绘图。对于 \(0\le x\le1,\ x^2\le y\le x\)，同一 axes 下独立构造两条边界曲线、交点、标注、半透明区域填充和扫描线；填充沿实际曲线闭合，位于曲线、坐标轴与标注下方。扫描线由真实上下界计算端点，局部强调或移除扫描线时不重画坐标系与边界。有效区域之外不填色；上下界交换或跨段时按数学条件分区处理。

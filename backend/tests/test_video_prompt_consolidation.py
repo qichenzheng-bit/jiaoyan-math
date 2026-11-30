@@ -48,3 +48,23 @@ def test_research07_layout_and_full_question_rules():
     assert "Transform(full_stem, stem_p1)" in sample
     assert "FadeOut(l3)" not in sample
     assert "VGroup(l1, l3)" not in sample
+
+
+def test_research07_visual_decision_layers_and_drawing():
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            prompt = rules[key]
+            for title in ("## 07.4 数学图像使用决策", "## 07.5 数学图像语义分层",
+                          "## 07.6 数学图像绘制与标注"):
+                assert prompt.count(title) == 1
+            for rule in ("代数推导已足够清楚时不强行画图", "不强制建立全部层级",
+                         "原题静态附图可作完整底图", "间断区间分别绘制", "正确区分空心与实心端点",
+                         "动态全过程也应避免碰撞", "不以特殊图形、有限采样或低维示意证明一般结论"):
+                assert rule in prompt
+        assert len(rules["system"].encode("utf-8")) < 40000
+    assert "不跨越零点绘制" in bundle.entry("examples/teaching/B10_plot.md")
+    assert "不重画坐标系与边界" in bundle.entry("examples/teaching/B12_integral_scan.md")
+    assert "不从投影外观推出未证结论" in bundle.entry("examples/teaching/B19_spatial_projection.md")
+    assert "不是任意曲线与文字的精确碰撞求解器" in bundle.entry("examples/teaching/B11_label_clearance.md")
