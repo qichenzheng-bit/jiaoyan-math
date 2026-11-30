@@ -68,7 +68,7 @@ class ProbMcqExample(AuthoredScene):
 
         self.start_cue(
             "prob_03",
-            "先明确两个关键知识点，同时避开两个常见坑：第一，正态分布记号第二项 4 直接就是方差 σ^2，不要当成标准差；第二，线性变换方差 D(aX+b) = a^2 D(X)，常数 -3 消去、系数 2 必须平方。",
+            "这是线性变换的方差计算，先确定原方差，再利用方差性质。第一，正态分布记号第二项 4 直接就是方差 σ^2，不要当成标准差；第二，线性变换方差 D(aX+b) = a^2 D(X)，常数 -3 消去、系数 2 必须平方。",
             "",
             pause_before_seconds=0.45,
             tts_text="先明确两个关键知识点，同时避开两个常见坑：第一，正态分布记号第二项 4 直接就是方差 sigma 平方，不要当成标准差；第二，线性变换方差 D a X 加 b 等于 a 平方 D X，常数负 3 消去、系数 2 必须平方。",
@@ -83,7 +83,8 @@ class ProbMcqExample(AuthoredScene):
             "",
             tts_text="把系数 2 平方变成 4，乘以方差 4 等于 16，所以本题选 D。",
         )
-        self.play(FadeOut(warn_tip), Write(calc2), run_time=min(0.75, max(0.1, self.cue_time_left() * 0.45)))
+        self.play(FadeOut(warn_tip), run_time=min(0.25, self.cue_time_left() * 0.15))
+        self.play(Write(calc2), run_time=min(0.75, self.cue_time_left() * 0.5))
         box = SurroundingRectangle(calc2, color=HIGHLIGHT_BLUE, buff=0.10)
         self.play(Create(box), stem[1][3].animate.set_color(HIGHLIGHT_BLUE), run_time=min(0.35, max(0.05, self.cue_time_left() * 0.30)))
         self.end_cue("prob_04")
