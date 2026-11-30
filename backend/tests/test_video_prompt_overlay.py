@@ -432,3 +432,76 @@ def test_runtime_diagnostic_preserves_error_code_and_traceback(tmp_path):
     assert result.startswith("SCENE_RENDER_FAILED: scene_01")
     assert result.endswith("ValueError: final traceback")
     assert len(result) <= 12000
+
+
+def test_cue_parameter_normalization_preserves_math_and_other_source():
+    spec = importlib.util.spec_from_file_location("cue_normalization", OVERLAY / "pipeline/cue_normalization.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    original = '''class Example(AuthoredScene):
+    def construct(self):
+        self.start_cue("s1_read", "现在看题。", "", caption_math="", tts_text="", caption_text="")
+        self.end_cue("s1_read")
+        self.start_cue("s2", "公式不变。", caption_math="", pause_before_seconds=0.4)
+        self.end_cue("s2")
+        self.start_cue("s3", "下一步。")
+        self.end_cue("s3")
+        self.start_cue("s4", "公式是 x。", "", caption_math=r"x^2", tts_text="公式是 x。")
+        self.end_cue("s4")
+        self.add(MathTex(r"\frac{1}{x}"))
+'''
+    fixed, count = mod.normalize_cue_source(original)
+    assert count == 4
+    calls = [n for n in ast.walk(ast.parse(fixed))
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "start_cue"]
+    assert [len(c.args) for c in calls] == [3, 3, 3, 3]
+    assert [c.args[2].value for c in calls] == ["", "", "", "x^2"]
+    assert not calls[0].keywords
+    assert calls[1].keywords[0].arg == "pause_before_seconds"
+    assert calls[3].keywords[0].arg == "tts_text"
+    assert r'self.add(MathTex(r"\frac{1}{x}"))' in fixed
+    assert mod.normalize_cue_source(fixed) == (fixed, 0)
+    for bad in ('"x", caption_math="y"', '"", caption_math=formula', '"", unexpected=1'):
+        code = 'class C(AuthoredScene):\n    def construct(self):\n        self.start_cue("x", "说明", '+bad+')\n'
+        assert mod.normalize_cue_source(code) == (code, 0)
+
+
+def test_static_repair_targets_and_latest_draft(tmp_path):
+    import re
+    path = OVERLAY / "pipeline/scene_repair_support.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names = {"_failed_scenes", "_signature", "merge_static_repair", "_current_sources"}
+    module = ast.Module(body=[node for node in tree.body
+                              if isinstance(node, ast.FunctionDef) and node.name in names],
+                        type_ignores=[])
+    namespace = {"Path": Path, "re": re, "json": json}
+    exec(compile(module, str(path), "exec"), namespace)
+    previous = {"scene_02": "original2", "scene_01": "original1"}
+    errors = ["[scene_01] SCENE_CUE_INVALID: bad option"]
+    merge = namespace["merge_static_repair"]
+    assert merge(previous, [("", "candidate2")], errors) == [
+        ("scene_02", "original2"), ("scene_01", "candidate2")]
+    for blocks in ([], [("scene_02", "unrelated")], [("scene_01", "a"), ("scene_01", "b")]):
+        with pytest.raises(ValueError):
+            merge(previous, blocks, errors)
+    draft = tmp_path / "draft"
+    draft.mkdir()
+    (draft / "scene_01.py").write_text("candidate2")
+    (draft / "scene_02.py").write_text("original2")
+    (draft / "order.json").write_text(json.dumps(["scene_02", "scene_01"]))
+    old = tmp_path / "scenes"
+    old.mkdir()
+    (old / "scene_01.py").write_text("stale")
+    latest = namespace["_current_sources"](tmp_path)
+    assert list(latest.items()) == [("scene_02", "original2"), ("scene_01", "candidate2")]
+    assert merge(latest, [("scene_01", "candidate3")], errors)[-1] == ("scene_01", "candidate3")
+    assert namespace["_signature"](["error: " + "a"*80 + "1"]) != namespace["_signature"](["error: " + "a"*80 + "2"])
+
+
+def test_narrow_static_repair_has_real_cue_contract():
+    rules = bundle.capture_rules({}, "题", "解析", "题源")
+    for key in ("system", "repair_system", "static_repair_system", "editor_system"):
+        assert "严禁再传 caption_math=" in rules[key]
+        assert "可选关键字仅 caption_text、tts_text、pause_before_seconds" in rules[key]
+        assert "禁止额外公式行" in rules[key]
