@@ -128,3 +128,32 @@ def test_research07_knowledge_examples_retain_full_stems():
     e02 = bundle.entry("examples/knowledge/without_proof/E02.md").split("```python title=scene_03", 1)[1].split("```", 1)[0]
     assert e02.index('self.end_cue("E02_3_1")') < e02.index("answer_1 = MathTex")
     assert e02.index('self.end_cue("E02_3_1a")') < e02.index("FadeOut(line_1)")
+
+
+def test_research08_speech_and_cue_rules():
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
+        variants = [rules, *rules.get("resolved_scopes", {}).values()]
+        for variant in variants:
+            for key in ("system", "repair_system", "editor_system"):
+                if key not in variant:
+                    continue
+                prompt = variant[key]
+                for title in ("## 08.1 教师自然口播与数学表达", "## 08.2 数学公式朗读规范",
+                              "## 08.3 自适应教学节奏", "## 08.4 教学语句与口播锚点划分"):
+                    assert prompt.count(title) == 1
+                for rule in ("π→pie", "ln→lawn", "lg→log", "sin/cos/tan→sine/cosine/tangent",
+                             "x_1 读 x 1", "a_ij 读 a i j", "纯读音微调只改 tts_text",
+                             "不擅自改变系统TTS音色及语速参数", "不添加无意义填充台词",
+                             "锚点结束不意味着清除板书或切换场景", "不新增时间控制协议"):
+                    assert rule in prompt
+                assert "π→pi，" not in prompt
+        assert len(rules["system"].encode("utf-8")) < 40000
+    sample = bundle.entry("examples/complete/A01_limit.md")
+    assert "自然对数" not in sample
+    assert 'tts_text="当 x 趋于零时，lawn' in sample
+    assert sample.index('self.end_cue("A01_apply")') < sample.index('self.start_cue("A01_cancel"')
+    assert 'self.end_cue("A01_cancel")' in sample
+    speech = bundle.entry("examples/technical/C09_speech.md")
+    assert "2πr" in speech and "pie" in speech and "x 1 等于零" in speech
