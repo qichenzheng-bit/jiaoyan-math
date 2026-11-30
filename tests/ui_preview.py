@@ -1453,7 +1453,10 @@ with sync_playwright() as p:
                 assert compact_row["items"][0]["primary_knowledge_tag"]=="连续函数"
                 expect(page.get_by_role("heading",name="整体预览",exact=True)).to_be_visible()
                 expect(page.locator(".direct-preview-row summary").nth(1).locator(".katex")).to_have_count(1)
-                expect(page.locator(".direct-preview-row summary").nth(1)).not_to_contain_text(r"\frac")
+                preview_formula=page.locator(".direct-preview-row summary").nth(1)
+                expect(preview_formula.locator(".katex-html .mfrac")).to_be_visible()
+                expect(preview_formula.locator("annotation[encoding='application/x-tex']")).to_have_text(r"\frac{x^2+1}{x^2+2}")
+                assert r"\frac" not in preview_formula.evaluate("(el)=>{const copy=el.cloneNode(true);copy.querySelectorAll('.katex').forEach(n=>n.remove());return copy.textContent}")
                 page.get_by_role("button",name="新建来源",exact=True).click()
                 page.get_by_label("所属科目",exact=True).fill("高等数学")
                 page.route("**/api/intelligence/jobs/compact-single/direct-register",lambda route:route.fulfill(json={"document_id":"registered-doc","source_id":"source-test","source_title":"测试来源","total":2,"counts":{"question_create":2,"question_reuse":0}}))
