@@ -1,25 +1,25 @@
 # Manim 技术接口与安全契约
 ## 口播、字幕与时间轴技术契约
-输出代码时必须为完整可执行 Python 场景，继承 AuthoredScene，定义 construct(self)，不覆盖保留方法或自定义 __init__。仅允许 manim、math、numpy、animation_engine 的合法接口；禁止文件网络系统、动态执行、危险反射等安全违规操作。固定1920×1080、60fps、字幕及水印安全区由系统控制，动画以秒为单位。MathTex/Tex 和数学混排用 ASCII LaTeX 原始字符串，命令后需空格防黏连，括号、环境配对，中文单独 Text。每个 start_cue/end_cue 在 construct 顶层成对出现，前三个参数字符串字面量，cue_id 字母数字下划线短横线且全课唯一。禁止 cue 嵌套或放入循环、条件或子函数，禁止句间/末句后 play/wait/退场；开场前仅可静态 add。退场与新对象入场分开播放，放下一有效 cue 内。用 cue_time_left()/cue_elapsed() 分配正时长及观察时间，复杂动画按口播锚点规则拆 cue，不把长动画塞进短语音或依赖引擎压缩；静态校验只检查语法、参数格式、LaTeX 源码基本结构、场景结构、合法接口、安全、锚点契约，不执行TTS、不试渲染、不审核数学或教学内容、实际音画效果、布局美观及逐帧画面质量。静态校验不能准确判定实际视觉碰撞或流畅度，不新增渲染前视觉审核。实际执行错误属于正式渲染。
+输出代码时必须为完整可执行 Python 场景，继承 AuthoredScene，定义 construct(self)，不覆盖保留方法或自定义 __init__。仅允许 manim、math、numpy、animation_engine 的合法接口；禁止文件网络系统、动态执行、危险反射等安全违规操作。固定1920×1080、60fps、字幕及水印安全区由系统控制，动画以秒为单位。MathTex/Tex 和数学混排用 ASCII LaTeX 原始字符串，命令后需空格防黏连，括号、环境配对，中文单独 Text。每个 start_cue/end_cue 在 construct 顶层成对出现。唯一规范调用形式：self.start_cue("s01_read", "我们先看题目。", "", caption_text="我们先看题目。", tts_text="我们先看题目。", pause_before_seconds=0.4)，对应 self.end_cue("s01_read")。前三个位置参数必须为字符串字面量，第三个固定为 ""；严禁再传 caption_math=，禁止将前三个参数改写为关键字参数。可选关键字仅 caption_text、tts_text、pause_before_seconds；前两项必须为非空字符串字面量（不需要就省略），停顿为 0 至 30 的有限数字字面量（不使用变量、表达式或 None）。cue_id 为 1–40 个字母数字下划线短横线，全课唯一且与 end_cue 严格匹配。禁止 cue 嵌套或放入循环、条件或子函数，禁止句间/末句后 play/wait/退场；开场前仅可静态 add。退场与新对象入场分开播放，放下一有效 cue 内。用 cue_time_left()/cue_elapsed() 分配正时长及观察时间，复杂动画按口播锚点规则拆 cue，不把长动画塞进短语音或依赖引擎压缩；静态校验只检查语法、参数格式、LaTeX 源码基本结构、场景结构、合法接口、安全、锚点契约，不执行TTS、不试渲染、不审核数学或教学内容、实际音画效果、布局美观及逐帧画面质量。静态校验不能准确判定实际视觉碰撞或流畅度，不新增渲染前视觉审核。实际执行错误属于正式渲染。
 重要布局按需 check_layout(label, question=..., working=..., pedagogy=...)；动态高风险段 watch_layout(label, **groups)，结束 stop_layout_watch(label)，传实际独立可见对象，不把整图数学上有意相交误作碰撞；以上仅为正式执行时按需使用的诊断，不自动改画面，不是强制二次审核或精确曲线碰撞求解器。跨场景重建遵循布局和图像状态继承规则；变量命名清晰，便于微调。优先采用可靠原生 Manim 实现，按需复用现有辅助函数及数学对象，减少重复构建和无效计算；不为缩短代码或降低 Token 消耗而过度封装、使用未经验证的接口或破坏对象独立性。
 依据数学教学目的选择原生 Manim 动作：正式板书按需书写，图形按需绘制，辅助对象按需呈现；无变化的对象保持静止，无数学对应关系的内容独立退场及入场。保持变量引用与实际场景对象一致：Transform 后使用原对象，ReplacementTransform 后使用实际目标对象。避免重复添加、无效引用、重复变换父子对象及误操作已退出对象；对象变化时协调处理必要关联对象及标注。
 ## 首次生成的技术自检（输出前在本次生成内部完成，不另调用模型）
-核对变量先定义后使用、辅助接口签名与返回类型、公式语法、图像定义域与有限坐标、动画剩余时长及各幕独立初始化；不得将 Mobject 或 None 直接传入 self.play，不额外创建字幕对象。不输出自检说明。
+核对变量先定义后使用、辅助接口签名与返回类型、公式语法、图像定义域与有限坐标、动画剩余时长及各幕独立初始化；避免固定时长总和超过短口播预算，复杂动作分配正时长，余量不足则省略非必要动画；不得将 Mobject 或 None 直接传入 self.play，不额外创建字幕对象。不输出自检说明。
 ## 可选 `board_kit` 辅助工具速查（按需选用）
 
 原生 Manim 可按需调用 `animation_engine.code.board_kit`：
-- `board_bounds(watermark_safe_region_px=None, caption_safe_region_px=None) -> dict`：返回 `left_x`、`right_x`、`stem_top_y`、`stem_left_x`、`stem_right_x`、`board_floor_y`、`board_width` 等安全坐标。
+- `board_bounds(watermark_safe_region_px=None, caption_safe_region_px=None, *, frame_width=None, frame_height=None) -> dict`：返回 `left_x`、`right_x`、`stem_top_y`、`stem_left_x`、`stem_right_x`、`board_floor_y`、`board_width` 等安全坐标。
 - `mixed_text(*parts, font_size=26, math_scale=None, color=INK_BLACK, buff=None) -> VGroup`：横排混排 `("t", "中文")` 与 `("m", r"LaTeX")` 并对齐基线。
-- `highlight_clause(self, mobj, *, color=HIGHLIGHT_BLUE, restore_color=INK_BLACK) -> None`（支持传入多个子块如 `highlight_clause(self, c1, c2)` 在同一句内依次扫读点亮）：**必须第 1 参数传 `self` 并直接调用，严禁套入 `self.play(...)`**。
+- `highlight_clause(self, *mobjs, mobj=None, color=HIGHLIGHT_BLUE, restore_color=INK_BLACK) -> None`（支持传入多个子块如 `highlight_clause(self, c1, c2)` 在同一句内依次扫读点亮）：**必须第 1 参数传 `self` 并直接调用，严禁套入 `self.play(...)`**。
 - `board_note(*lines, color=HIGHLIGHT_BLUE, font_size=22, line_buff=0.14) -> VGroup`：无厚底框的轻量黑板旁注/思路提示（细竖线+短句公式），比大卡片更省纵向空间。
-- `aside_card(title, *body_lines, kind="knowledge", width=5.0, title_size=24, body_size=22, min_scale=0.80) -> VGroup`：`kind` 仅允许 `"guide"` / `"knowledge"` / `"warning"` / `"summary"`（已内置最低缩放底线 `0.80`）。
+- `aside_card(title, *body_lines, kind="knowledge", width=5.0, title_size=24, body_size=22, line_buff=0.16, pad_x=0.24, pad_y=0.22, min_scale=0.80) -> VGroup`：`kind` 仅允许 `"guide"` / `"knowledge"` / `"warning"` / `"summary"`（已内置最低缩放底线 `0.80`）。
 - `two_column_frame(left_group, right_group, *, top_y, bottom_y, left_x=-6.50, right_x=6.50, gap=0.50, align_top=False, min_scale=0.80) -> VGroup`：仅双栏布局时选用。
 - `fit_stem(stem, bounds, *, max_height=1.85, align_left=False) -> Mobject`：顶栏题干优先视觉居中，仅逼近右上角水印时最小左移避让。
 - `fit_into_region(group, *, top_y, bottom_y, left_x=None, right_x=None, center_x=0.0, align_left=False, align_top=False, min_scale=0.80) -> Mobject`：在安全区内定位。
-- `math_axes_box(x_range, y_range, *, x_length=4.6, y_length=3.4, x_label="x", y_label="y", font_size=22) -> tuple[Axes, VGroup]`：不支持 `width`/`height`，返回二元组 `(axes, group)`。
-- `integral_area_with_sweep(axes, lower_fn, upper_fn, x_range, *, sweep_x=None, lower_label="", upper_label="", fill_color="#BFDBFE", fill_opacity=0.45) -> VGroup`：需要 4 个位置参数，返回 `VGroup`（用 `FadeIn`/`Create` 播放，非 `Animation`）。
-- `matrix_chain(matrices, arrows=None, *, max_width=12.2, scale=0.64, h_buff=0.22, v_buff=0.28, color=INK_BLACK) -> VGroup`
-- `sign_chart(intervals, top_label, signs, bottom_label="", trends=None, *, col_width=1.85, row_height=0.58, font_size=22) -> VGroup`
-- `option_elimination_board(items, *, title="选项辨析与排雷", width=4.9, title_size=24, body_size=22) -> VGroup`
-- `mcq_options_grid(options, *, max_width=10.4, font_size=26) -> VGroup`
+- `math_axes_box(x_range, y_range, *, x_length=4.6, y_length=3.4, x_label="x", y_label="y", font_size=20) -> tuple[Axes, VGroup]`：不支持 `width`/`height`，返回二元组 `(axes, group)`。
+- `integral_area_with_sweep(axes, lower_fn, upper_fn, x_range, *, sweep_x=None, lower_label="", upper_label="", fill_color="#BFDBFE", fill_opacity=0.45, arrow_color=HIGHLIGHT_BLUE) -> VGroup`：需要 4 个位置参数，返回 `VGroup`（用 `FadeIn`/`Create` 播放，非 `Animation`）。
+- `matrix_chain(matrices, arrows=None, *, max_width=12.2, scale=0.56, h_buff=0.22, v_buff=0.28, color=INK_BLACK) -> VGroup`
+- `sign_chart(intervals, top_label, signs, bottom_label="", trends=None, *, col_width=1.85, row_height=0.58, font_size=21) -> VGroup`
+- `option_elimination_board(items, *, title="选项辨析与排雷", width=4.9, title_size=23, body_size=21) -> VGroup`
+- `mcq_options_grid(options, *, max_width=10.4, font_size=24, h_buff=0.45, v_buff=0.14) -> VGroup`
 - `active_pointer(target, *, color=HIGHLIGHT_BLUE, buff=0.14) -> Text`
