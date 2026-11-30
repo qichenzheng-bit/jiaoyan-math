@@ -685,6 +685,10 @@ with sync_playwright() as p:
                         video_jobs[0].pop("overall")
                         expect(page.get_by_text("引擎未提供准确百分比",exact=True)).to_be_visible(timeout=10000)
                         expect(page.locator(".real-progress")).to_have_count(0)
+                        video_jobs[0].update({"phase":"AI 定向修复第 2/3 轮","overall":80,"log":[{"text":"首次 Manim 渲染失败：推导区域高度不足"},{"text":"AI 定向修复第 2/3 轮：等待模型返回"}]})
+                        expect(page.get_by_text("正在定向修复，等待实际结果",exact=True)).to_be_visible(timeout=10000)
+                        expect(page.get_by_text("首次 Manim 渲染失败：推导区域高度不足",exact=True)).to_be_visible()
+                        expect(page.locator(".real-progress")).to_have_count(0)
                     finally:
                         video_test_enabled=False
                         video_jobs.clear()

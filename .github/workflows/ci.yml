@@ -360,6 +360,27 @@ jobs:
           cd "$work"
           JIAOYAN_PREBUILT_FRONTEND=1 bash deploy/release.sh
 
+  video-first-pass-smoke:
+    # One explicit owner-requested paid smoke run, only on the matching trusted main push.
+    needs: [deploy]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[video-smoke-two]') && needs.deploy.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
+    concurrency:
+      group: jiaoyan-production
+      cancel-in-progress: false
+    steps:
+      - name: Render two synthetic questions through the installed engine
+        run: |
+          set -euo pipefail
+          base="$HOME/jiaoyan-app"
+          test "$(cat "$base/deployed-sha")" = "$GITHUB_SHA"
+          test -f "$base/current/deploy/video-first-pass-smoke.py"
+          set -a
+          source "$base/config/app.env"
+          set +a
+          python3 "$base/current/deploy/video-first-pass-smoke.py" --confirm-two-paid-tests
+
   report:
     # A separate hosted job publishes readable commit statuses for main deployments.
     needs: [plan, deployment-syntax, backend, frontend, browser, deploy]
