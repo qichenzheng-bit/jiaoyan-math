@@ -248,3 +248,26 @@ def test_research06_6_choice_routes_and_option_knowledge():
     assert "几何重数等于代数重数" in sample
     assert "n-1" in sample
     assert "n=1" in sample
+
+
+def test_research06_7_subquestion_guidance_knowledge_and_inheritance():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "多小问的整体与局部思维引导" in shared
+        assert "每个小问正式求解前必须有针对当前设问的思维引导" in shared
+        assert "多小问关联、知识点与结论继承" in shared
+        assert "每个小问涉及尚未讲解的核心知识点时，必须" in shared
+        assert "不把一问的特殊假设无依据地推广到其他小问" in shared
+        assert "没有新核心知识时不硬凑知识点模块" in shared
+        assert "全题保持一致" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "多小问综合题", "导数 单调性 证明", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "多小问的整体与局部思维引导" in rules[key]
+            assert "多小问关联、知识点与结论继承" in rules[key]
+    for typ in ("with_proof", "without_proof"):
+        assert "关联或自拟多小问例题同样遵循" in bundle.knowledge_rules(typ)
+    sample = bundle.entry("examples/teaching/B15_subquestions.md")
+    assert "第一问引导" in sample and "第二问引导" in sample and "第三问引导" in sample
+    assert "本问没有新核心知识" in sample
+    assert "新核心方法" in sample
