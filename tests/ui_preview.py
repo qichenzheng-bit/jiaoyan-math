@@ -976,7 +976,7 @@ with sync_playwright() as p:
         if GROUP in {'all','desktop','mobile'}:
             print('UI case: persisted agent workflow and confirmed advance',flush=True)
             page.set_viewport_size({"width":393,"height":873} if GROUP=="mobile" else {"width":1600,"height":900})
-            visit(page,"/work?workspace=agent-work-demo",".agent-workflow")
+            visit(page,"/work?workspace=agent-work-demo",'[aria-label="实际工作进度"]')
             expect(page.get_by_label("实际工作进度")).to_contain_text("已识别 5/5")
             expect(page.get_by_text("先识别旧教材",exact=True)).to_be_visible()
             old_results=page.get_by_label("已生成审核成果").first
@@ -1452,6 +1452,8 @@ with sync_playwright() as p:
                 expect(page.get_by_text("本批审核完成",exact=True)).to_be_visible()
                 assert compact_row["items"][0]["primary_knowledge_tag"]=="连续函数"
                 expect(page.get_by_role("heading",name="整体预览",exact=True)).to_be_visible()
+                expect(page.locator(".direct-preview-row summary").nth(1).locator(".katex")).to_have_count(1)
+                expect(page.locator(".direct-preview-row summary").nth(1)).not_to_contain_text(r"\frac")
                 page.get_by_role("button",name="新建来源",exact=True).click()
                 page.get_by_label("所属科目",exact=True).fill("高等数学")
                 page.route("**/api/intelligence/jobs/compact-single/direct-register",lambda route:route.fulfill(json={"document_id":"registered-doc","source_id":"source-test","source_title":"测试来源","total":2,"counts":{"question_create":2,"question_reuse":0}}))
