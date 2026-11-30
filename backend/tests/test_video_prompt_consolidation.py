@@ -246,3 +246,24 @@ def test_deduplicated_business_rules_preserve_lesson_scope():
         assert ("# 无证明专项" in scoped) == (typ != "with_proof")
     assert "以录入证明为依据，不擅自更换核心路径" in bundle.knowledge_rules("with_proof")
     assert "不擅自添加正式证明，允许帮助理解的解释性计算和公式变形" in bundle.knowledge_rules("without_proof")
+
+
+def test_operation_contracts_match_explicit_and_resolved_knowledge_scopes():
+    auto = bundle.capture_rules({"source_context": {"business_type": "knowledge", "teaching_type": "auto"}}, "", "", "题源")
+    for typ in ("with_proof", "without_proof"):
+        explicit = bundle.capture_rules({"source_context": {"business_type": "knowledge", "teaching_type": typ}}, "", "", "题源")
+        resolved = bundle.resolve_pinned_scope(auto, typ)
+        assert resolved["teaching_type"] == typ
+        assert resolved["scope_sha256"] == explicit["scope_sha256"]
+        for key in ("repair_system", "editor_system"):
+            assert resolved[key] == explicit[key]
+            assert "知识单元教学类型注释" in resolved[key]
+            assert "不改变教学类型" in resolved[key] or "不改变其数学内容或教学类型" in resolved[key]
+    question = bundle.capture_rules({}, "", "", "题源")
+    for rules in (question, auto):
+        assert "遵守当前生成、微调或修复入口的输出契约" in rules["system"]
+        assert "输出代码时必须为完整可执行 Python 场景" in rules["editor_system"]
+        assert "NO_MATCH" in rules["editor_system"]
+        assert "仅调整具体技术错误及其必要依赖" in rules["repair_system"]
+        assert "voice_only=true" in rules["editor_system"]
+        assert "只输出规定的原生代码" not in rules["editor_system"]
