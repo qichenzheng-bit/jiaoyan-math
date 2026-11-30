@@ -138,6 +138,9 @@ def case(item):
             gen=api("GET",f"/jobs/{gen_id}")
             if gen.get("status") in TERMINAL-OK:
                 result["status"]="generation_failed"
+                gtext=logs(gen)
+                result["generation_repair"]=any(re.search(r"AI 正在修复代码|修复代码（第",line) for line in gtext)
+                result["error_codes"]=sorted(set(re.findall(r"\b(?:LAYOUT_[A-Z_]+|SCENE_[A-Z_]+|CAPTION_[A-Z_]+|RUNTIME_REPAIR_[A-Z_]+)\b","\n".join(gtext))))[:12]
                 break
             if gen.get("status") in OK:
                 renders=[j for j in jobs_for(lesson) if j.get("kind")=="render"]
@@ -181,6 +184,10 @@ def case(item):
             except Exception:
                 result["cleanup"]="check_test_task_status"
         result["usage"]=usage(created_jobs)
+        # Logs prove no repair; the independent ledger must also prove exactly
+        # one AI call before this is classified as a confirmed first-pass video.
+        result["first_pass_by_logs"]=result["first_pass"]
+        result["first_pass"]=bool(result["first_pass_by_logs"] and result["usage"] is not None and result["usage"].get("calls")==1)
         result["elapsed_seconds"]=round(time.monotonic()-start,1)
         print(json.dumps(result,ensure_ascii=False),flush=True)
     return result
@@ -265,6 +272,10 @@ def main():
     # Print only validated identifiers; do not change configured model.
     info={k:v for k in ("model_id","reasoning_effort") if isinstance((v:=model.get(k)),str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}",v)}
     print("VIDEO_TEST_MODEL "+json.dumps(info),flush=True)
+    # The preceding owner-authorized cleanup may already have removed the
+    # old fixtures. Verify that before creating the two fresh test lessons.
+    # Fail closed on ambiguity or linked user data, before any paid calls.
+    cleanup_test_lessons()
     results=[case(c) for c in CASES]
     print("FIRST_PASS_SUMMARY "+json.dumps({"tested":len(results),"rendered":sum(r["status"]=="rendered" for r in results),"first_pass":sum(r["first_pass"] for r in results)}),flush=True)
     if not all(r["first_pass"] for r in results):
