@@ -79,3 +79,28 @@ def test_job_snapshot_does_not_reread_changed_prompt(monkeypatch,tmp_path):
     monkeypatch.setattr(bundle,"shared_specs",lambda: (_ for _ in ()).throw(AssertionError("reread")))
     assert bundle.snapshot(source,"题源",tmp_path)==pinned["system"]
     assert bundle.editor_rules()==pinned["editor_system"]
+
+
+def test_research05_knowledge_error_rules_and_approved_examples():
+    # The original example IDs and selection count remain stable.
+    question = bundle.shared_specs("question")
+    knowledge = bundle.shared_specs("knowledge")
+    course = bundle.knowledge_rules("with_proof")
+    assert "知识点讲解（考研数学例题）" in question
+    assert "知识点讲解（考研数学例题）" not in knowledge
+    for scope in (question, knowledge):
+        assert "必要推理与提醒的区别" in scope
+        assert "实际风险" in scope
+    assert "知识讲解与关联例题的深度分配" in course
+    assert "不得另行生成、搜索其他题" in course
+    for tag, problem, expected, evidence in (
+        ("泰勒", "求极限", "A01", r"\ln(1+x)-x"),
+        ("分部积分", "不定积分", "A02", r"\int x^2\ln x"),
+    ):
+        rules = bundle.capture_rules({"tags":[tag]}, problem, tag, "题源")
+        assert expected in {item["id"] for item in rules["examples"]}
+        assert evidence in rules["system"]
+        assert "首次实际应用完成" in rules["repair_system"]
+        assert "首次实际应用完成" in rules["editor_system"]
+    assert "二阶项" in bundle.entry("examples/complete/A01_limit.md")
+    assert "A02_constant" in bundle.entry("examples/complete/A02_integral.md")
