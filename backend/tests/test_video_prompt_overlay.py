@@ -205,3 +205,23 @@ def test_research06_4_construct_motivation_and_validity():
     proof = bundle.entry("examples/teaching/B20_proof.md")
     assert "这只是目标，不是已知" in proof
     assert "F(0)=f(0)=0=F(1)" in proof
+
+
+def test_research06_5_classification_and_constraints():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "分类与多约束的思维引导" in shared
+        assert "分类讨论与多约束求解" in shared
+        assert "不因出现参数、绝对值、分段函数或多个约束而机械分类" in shared
+        assert "同时满足取交集" in shared
+        assert "临界值、退化情况及特殊参数" in shared
+        assert "最后统一汇总全部合法结果" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "含参极限", "分类讨论 绝对值", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "分类与多约束的思维引导" in rules[key]
+            assert "分类讨论与多约束求解" in rules[key]
+    sample = bundle.entry("examples/teaching/B04_knowledge_classification.md")
+    assert "a\\ne1" in sample
+    assert "(-1,2)" in sample
+    assert "a>\\sqrt2-1" in sample
