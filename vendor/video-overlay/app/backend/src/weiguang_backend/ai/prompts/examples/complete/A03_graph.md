@@ -21,7 +21,7 @@ class IntegralAreaExample(AuthoredScene):
             "geo_01",
             "同学们，这道面积题可以借助草图确定上下边界。来看题目：求 y=x^2 与 y=x 围成图形的面积 S。",
             "",
-            tts_text="同学们，求平面图形面积一定要先画草图定清上下边界。来看题目：求 y 等于 x 平方与 y 等于 x 围成图形的面积 S。",
+            tts_text="同学们，这道面积题可以借助草图确定上下边界。来看题目：求 y 等于 x 平方与 y 等于 x 围成图形的面积 S。",
         )
         self.play(FadeIn(stem), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.45)))
         self.end_cue("geo_01")
@@ -52,7 +52,7 @@ class IntegralAreaExample(AuthoredScene):
 
         self.start_cue(
             "geo_02",
-            "先画坐标系与两条边界曲线，再联立方程 x^2 = x，算出交点横坐标是 x=0 和 x=1。",
+            "为了确定积分上下限，先画坐标系与两条边界曲线，再联立方程 x^2 = x，算出交点横坐标是 x=0 和 x=1。",
             "",
             pause_before_seconds=0.45,
             tts_text="先画坐标系与两条边界曲线，再联立方程 x 平方等于 x，算出交点横坐标是 x 等于 0 和 x 等于 1。",
