@@ -226,7 +226,7 @@ def aside_card(
     width: float = 5.0,
     title_size: float = 28,
     body_size: float = 26,
-    line_buff: float = 0.20,
+    line_buff: float = 0.26,
     pad_x: float = 0.24,
     pad_y: float = 0.22,
     min_scale: float = MIN_READABLE_SCALE,
@@ -340,6 +340,60 @@ def fit_into_region(
     return group
 
 
+def centered_derivation(
+    rows,
+    *,
+    top_y: float,
+    bottom_y: float,
+    left_x: float,
+    right_x: float,
+    anchors=None,
+    line_buff: float = 0.40,
+) -> VGroup:
+    """Pre-position independent rows; align optional equality anchors and center the block.
+
+    Does not add objects to the scene or shrink fonts/gaps. Call before Write.
+    """
+    rows = list(rows)
+    if not rows:
+        raise EngineError("LAYOUT_EMPTY_DERIVATION")
+    if anchors is not None:
+        anchors = list(anchors)
+        if len(anchors) != len(rows):
+            raise EngineError("LAYOUT_DERIVATION_ANCHOR_COUNT")
+        if any(anchor is not None and not any(anchor is m for m in row.get_family())
+               for row, anchor in zip(rows, anchors)):
+            raise EngineError("LAYOUT_DERIVATION_ANCHOR_NOT_IN_ROW")
+    gap = max(0.32, float(line_buff))
+    if top_y <= bottom_y or right_x <= left_x:
+        raise EngineError("LAYOUT_DERIVATION_INVALID_REGION")
+    if sum(row.height for row in rows) + gap * (len(rows) - 1) > top_y - bottom_y + 1e-8:
+        raise EngineError("LAYOUT_DERIVATION_TOO_TALL: 请换行、擦除或切幕，不压缩行距")
+    # Align at a shared origin before centering the actual union of all rows.
+    # Unanchored rows align to the left edge of the anchored block.
+    if anchors is not None and any(anchor is not None for anchor in anchors):
+        for row, anchor in zip(rows, anchors):
+            if anchor is not None:
+                row.shift(LEFT * float(anchor.get_center()[0]))
+        edge = min(float(row.get_left()[0]) for row, anchor in zip(rows, anchors)
+                   if anchor is not None)
+        for row, anchor in zip(rows, anchors):
+            if anchor is None:
+                row.shift(RIGHT * (edge - float(row.get_left()[0])))
+    else:
+        for row in rows:
+            row.shift(LEFT * float(row.get_left()[0]))
+    y = float(top_y)
+    for row in rows:
+        row.shift(UP * (y - float(row.get_top()[1])))
+        y = float(row.get_bottom()[1]) - gap
+    group = VGroup(*rows)
+    if group.width > right_x - left_x + 1e-8:
+        raise EngineError("LAYOUT_DERIVATION_TOO_WIDE: 请调整语义换行或切幕")
+    group.set_x((float(left_x) + float(right_x)) / 2.0)
+    return group
+
+
 def two_column_frame(
     left_group: Mobject,
     right_group: Mobject,
@@ -426,7 +480,7 @@ def board_note(
     *lines,
     color: str = HIGHLIGHT_BLUE,
     font_size: float = 22,
-    line_buff: float = 0.14,
+    line_buff: float = 0.24,
 ) -> VGroup:
     """无厚边框的轻量黑板旁注（细竖线 + 短句/公式），占高小、贴近真实手写板书。"""
     rows = [_normalize_card_line(item, body_size=font_size) for item in lines]
@@ -725,6 +779,7 @@ __all__ = [
     "fit_into_region",
     "fit_stem",
     "two_column_frame",
+    "centered_derivation",
     "highlight_clause",
     "option_elimination_board",
     "math_axes_box",

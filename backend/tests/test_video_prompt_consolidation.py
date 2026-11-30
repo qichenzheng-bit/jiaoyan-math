@@ -229,7 +229,7 @@ def test_deduplicated_teaching_rules_keep_core_requirements():
                 ):
                     assert phrase in prompt
                 assert prompt.count("## 自适应深度") == 1
-    assert "仅擦除无后续依赖且不具总结价值的演算、答案及框选" in bundle.entry("shared/12_summary.md")
+    assert "禁止将本题具体答案或计算式解释为有总结价值而残留" in bundle.entry("shared/12_summary.md")
 
 
 def test_deduplicated_business_rules_preserve_lesson_scope():
@@ -275,3 +275,21 @@ def test_operation_contracts_match_explicit_and_resolved_knowledge_scopes():
         assert "仅调整具体技术错误及其必要依赖" in rules["repair_system"]
         assert "voice_only=true" in rules["editor_system"]
         assert "只输出规定的原生代码" not in rules["editor_system"]
+
+ 
+def test_readable_derivation_and_clean_summary_contract():
+    for business in ("question", "knowledge"):
+        rules = bundle.capture_rules({"source_context": {"business_type": business}}, "", "", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            prompt = rules[key]
+            assert "必须采用全宽单列" in prompt
+            assert "按实际对象上、下边界计算净空" in prompt
+            assert "centered_derivation(" in prompt
+            assert "仅判断题型不算思维引导" in prompt
+            assert "次要运算风险不得另设长段讲解" in prompt
+            assert "非逐字复述可见板书" in prompt
+            if business == "question":
+                assert "先完整退场本题具体答案" in prompt
+            bundle.ensure_budget(prompt, "题源")
+    notes = bundle.entry("examples/runtime_notes.json")
+    assert "先完整退场具体演算" in notes

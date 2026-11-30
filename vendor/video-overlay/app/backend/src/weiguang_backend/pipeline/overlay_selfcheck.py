@@ -14,10 +14,10 @@ def main(argv=None):
     parser.add_argument("--captions",action="store_true")
     args=parser.parse_args(argv)
     from animation_engine.core.video_settings import VIDEO_WIDTH,VIDEO_HEIGHT,DEFAULT_VIDEO_FPS,CAPTION_BAND_HEIGHT_PX
-    from animation_engine.code.board_kit import board_bounds,fit_into_region,two_column_frame
+    from animation_engine.code.board_kit import board_bounds,fit_into_region,two_column_frame,centered_derivation
     from animation_engine.render.layout_constraints import layout_prompt_fields
     from animation_engine.errors import EngineError
-    from manim import Rectangle
+    from manim import Rectangle, VGroup, RIGHT
     from weiguang_backend.pipeline import prompt_bundle
     from weiguang_backend.pipeline.edit_executor import assert_only_tts_text_changed,validate_edit_scope_ast,EditOutputError
     from weiguang_backend.pipeline.scene_codegen import load_shared_prompt_specs
@@ -37,6 +37,18 @@ def main(argv=None):
     try:two_column_frame(a,b,top_y=2,bottom_y=-2,left_x=-5,right_x=5)
     except EngineError:pass
     else:raise AssertionError("overflow not rejected")
+    # Real bounding-box geometry, no AI, TeX, or video render.
+    eq1, eq2 = Rectangle(width=0.2, height=0.1), Rectangle(width=0.2, height=0.1)
+    r1 = VGroup(Rectangle(width=1.0, height=0.6), eq1, Rectangle(width=2.4, height=0.8)).arrange(RIGHT)
+    r2 = VGroup(eq2, Rectangle(width=1.2, height=1.0)).arrange(RIGHT)
+    block = centered_derivation([r1, r2], anchors=[eq1, eq2], top_y=2.0, bottom_y=-2.0, left_x=-5.0, right_x=5.0, line_buff=0.45)
+    assert abs(eq1.get_center()[0]-eq2.get_center()[0]) < 1e-6
+    assert abs(block.get_center()[0]) < 1e-6
+    assert abs(r1.get_bottom()[1]-r2.get_top()[1]-0.45) < 1e-6
+    assert abs(block.get_top()[1]-2.0) < 1e-6
+    try:centered_derivation([r1,r2],top_y=0.5,bottom_y=-0.5,left_x=-5,right_x=5)
+    except EngineError:pass
+    else:raise AssertionError("derivation overflow not rejected")
     src=prepare_lesson_source("求 x 的导数","利用基本公式得 1","1")
     with tempfile.TemporaryDirectory() as tmp:
         system=prompt_bundle.snapshot(src,src.prompt_payload(fps=60),Path(tmp))
