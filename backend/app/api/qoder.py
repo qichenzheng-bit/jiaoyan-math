@@ -99,8 +99,19 @@ def credit_ledger(offset:int=0,since:int=0,kind:str="all",group_id:str=""):
     if not 0<=offset<=1000000 or since<0 or kind not in ("all","video_generate","video_edit","video_other","intake","knowledge","mixed_intake","chat","work","vision"):
         raise HTTPException(422,"无效流水查询")
     import re
-    if group_id and not re.fullmatch(r"[0-9a-f-]{36}",group_id):raise HTTPException(422,"无效业务编号")
-    try:return request("GET","/credit-ledger?"+urlencode({"offset":offset,"since":since,"kind":kind,"group_id":group_id}))
+    # Video engine IDs are 32 hex digits; the independently deployed worker
+    # accepts canonical 36-character UUIDs. Keep the original UI group ID.
+    from uuid import UUID
+    original=group_id
+    if group_id:
+        if not re.fullmatch(r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",group_id):
+            raise HTTPException(422,"无效业务编号")
+        group_id=str(UUID(group_id))
+    try:
+        result=request("GET","/credit-ledger?"+urlencode({"offset":offset,"since":since,"kind":kind,"group_id":group_id}))
+        if original and original!=group_id and isinstance(result,dict):
+            result={**result,"rows":[{**row,"group_id":original} if row.get("group_id")==group_id else row for row in result.get("rows",[])]}
+        return result
     except HTTPException as exc:return _usage_error(exc)
 
 MODEL_KEY = "ai.qoder.model"

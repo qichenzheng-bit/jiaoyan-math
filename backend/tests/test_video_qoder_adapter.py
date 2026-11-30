@@ -148,7 +148,7 @@ def test_auto_teaching_supplement_metadata_is_validated(monkeypatch):
 ])
 def test_credit_attribution_uses_business_job(monkeypatch, kind, credit_kind):
     context = sys.modules["weiguang_backend.services.task_control"]
-    monkeypatch.setattr(context, "active_job", lambda: "video-job-123")
+    monkeypatch.setattr(context, "active_job", lambda: "12345678123412341234123456789abc")
     monkeypatch.setattr(adapter, "job_prompt_data", lambda: {"kind": kind})
     monkeypatch.setattr(adapter, "cancelled", lambda _: False)
     calls = []
@@ -157,7 +157,7 @@ def test_credit_attribution_uses_business_job(monkeypatch, kind, credit_kind):
         return 200, {"state": "done", "answer": "code"}
     monkeypatch.setattr(adapter, "request", request)
     assert adapter.chat_cli("qoder_cli", "", "Auto", prompt="test")["status"] == "ok"
-    assert calls[0]["credit_group"] == "video-job-123"
+    assert calls[0]["credit_group"] == "12345678-1234-1234-1234-123456789abc"
     assert calls[0]["credit_kind"] == credit_kind
 
 

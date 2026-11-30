@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import re
+import logging
+from .cue_normalization import normalize_cue_blocks
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable
@@ -27,6 +29,7 @@ _REPAIRABLE_PREFIXES = (
     "SCENE_ACTION_OVERRUN_AUDIO",
     "SCENE_FRAME_COUNT_MISMATCH", "SCENE_TIMELINE_EMPTY",
     "CAPTION_MATH_NEEDS_REVIEWED_BREAK", "CAPTION_LINE_TOO_LONG", "CAPTION_SAFE_REGION_TOO_SMALL",
+    "LAYOUT_DERIVATION_TOO_TALL", "LAYOUT_DERIVATION_TOO_WIDE", "LAYOUT_REGION_TOO_SMALL",
 )
 
 
@@ -54,6 +57,51 @@ def _diagnostic(folder: Path, error: Exception) -> str:
 
 _SCENE_NAME_RE = re.compile(r"\b(scene_\d{2,3})\b")
 _LINE_NO_RE = re.compile(r"(?:scene_\d{2,3}\.py|File \"[^\"]+\"), line (\d+)")
+
+
+def public_render_diagnostic(text: str) -> str:
+    """Expose useful bounded diagnostics, never raw traceback/paths or secrets."""
+    reasons = {
+        "LAYOUT_DERIVATION_TOO_TALL": "推导区域高度不足",
+        "LAYOUT_DERIVATION_TOO_WIDE": "推导区域宽度不足",
+        "LAYOUT_REGION_TOO_SMALL": "板书区域空间不足",
+        "LAYOUT_COLUMNS_TOO_SMALL": "双栏空间不足",
+        "SCENE_ACTION_AFTER_LAST_CUE": "动画出现在口播锚点结束后",
+        "SCENE_ACTION_OVERRUN_AUDIO": "动画时长超过当前语音段",
+        "SCENE_FRAME_COUNT_MISMATCH": "画面帧数与时间轴不匹配",
+        "SCENE_TIMELINE_EMPTY": "场景时间轴为空",
+        "CAPTION_MATH_NEEDS_REVIEWED_BREAK": "数学字幕需要语义分段",
+        "CAPTION_LINE_TOO_LONG": "字幕单行过长",
+        "CAPTION_SAFE_REGION_TOO_SMALL": "字幕安全区不足",
+        "SCENE_RENDER_FAILED": "场景代码执行失败",
+        "RUNTIME_REPAIR_NO_CODE": "模型未返回可识别代码",
+        "RUNTIME_REPAIR_UNAUTHORIZED_SCENE_CHANGE": "修复擅自增删场景",
+        "RUNTIME_REPAIR_SCENE_ORDER_CHANGED": "修复改变场景顺序",
+        "RUNTIME_REPAIR_SCOPE_EXCEEDED": "修复超出允许范围",
+        "RUNTIME_REPAIR_STATIC_REJECTED": "修复后的代码未通过静态校验",
+    }
+    hits = [code for code in reasons if code in text]
+    primary = next((code for code in hits if code != "SCENE_RENDER_FAILED"), hits[0] if hits else "")
+    parts = [reasons[primary] + " [" + primary + "]" if primary else "技术执行异常"]
+    frames = re.findall(r"scene_(\d{2,3})\.py[\"']?, line (\d+)", text)
+    if frames:
+        scene, line = frames[-1]
+        parts.append(f"scene_{scene}.py 第 {line} 行")
+    else:
+        names = list(dict.fromkeys(_SCENE_NAME_RE.findall(text)))
+        if names:
+            parts.append("场景 " + "、".join(names[:4]))
+    errors = re.findall(r"(?m)^\s*((?:[A-Za-z_][A-Za-z_0-9]*\.)*(?:[A-Za-z_][A-Za-z_0-9]*Error|Exception)):", text)
+    if errors:
+        parts.append("异常类型：" + errors[-1].split(".")[-1])
+    return "；".join(parts)
+
+
+def _record_render_diagnostic(log, text: str, label: str) -> None:
+    # Original bounded traceback retained in private service journal BEFORE work cleanup.
+    logging.getLogger(__name__).error("%s: %s", label, text)
+    if log:
+        log("渲染异常", label + "：" + public_render_diagnostic(text))
 
 
 def _extract_repair_loci(error_text: str, previous: dict[str, str]) -> list[dict]:
@@ -157,6 +205,7 @@ def repair_rendered_lesson(
     watermark_style: dict | None = None,
     images: tuple[str, ...] = (),
     log=None,
+    phase=None,
     cancel_check=None,
 ) -> tuple[Path, dict]:
     """在候选目录连续执行：AI修复→静态/公式编译→真实渲染。
@@ -170,17 +219,22 @@ def repair_rendered_lesson(
     if not previous:
         raise RuntimeError("RUNTIME_REPAIR_SOURCE_MISSING")
     last_error = _diagnostic(current, original_error)
+    _record_render_diagnostic(log, last_error, "首次 Manim 渲染失败")
     feedback = ""
     known = set()
     for round_index in range(1, MAX_RUNTIME_REPAIRS + 1):
         if cancel_check:
             cancel_check()
-        if log:
-            log("运行修复", f"真实 Manim 渲染报错，AI 定向修复第 {round_index}/{MAX_RUNTIME_REPAIRS} 轮")
         signature = (last_error, feedback, tuple(previous.items()))
         if signature in known:
+            if log:
+                log("运行修复", "错误与源码完全一致，停止重复修复")
             break
         known.add(signature)
+        if phase:
+            phase(f"AI 定向修复第 {round_index}/{MAX_RUNTIME_REPAIRS} 轮")
+        if log:
+            log("运行修复", f"AI 定向修复第 {round_index}/{MAX_RUNTIME_REPAIRS} 轮：等待模型返回")
         loci = _extract_repair_loci(last_error, previous)
         response = invoke_scene_model(
             client, system=(prompt_bundle.JOB_RULES_PROVIDER().get('repair_system') or entry('manim_repair.md')+SEP+shared_specs()),
@@ -191,9 +245,10 @@ def repair_rendered_lesson(
             ),
             timeout=1800, images=list(images) or None,
         )
-        blocks = extract_blocks(response.text)
+        blocks = normalize_cue_blocks(extract_blocks(response.text), log=log)
         if not blocks:
             feedback = "RUNTIME_REPAIR_NO_CODE"
+            if log: log("运行修复", f"第 {round_index} 轮未通过：{public_render_diagnostic(feedback)}")
             continue
         # 运行错误恢复只能修现有源码，不能重新生成/删除整幕，
         # 也不能把无标题代码错套到多幕课程的第一幕。
@@ -202,16 +257,23 @@ def repair_rendered_lesson(
                 or any(name and name not in previous for name in titles)
                 or (len(previous) > 1 and any(not name for name in titles))):
             feedback = "RUNTIME_REPAIR_UNAUTHORIZED_SCENE_CHANGE"
+            if log: log("运行修复", f"第 {round_index} 轮未通过：{public_render_diagnostic(feedback)}")
             continue
         merged = _merge(previous, blocks)
         if tuple(name for name, _code in merged) != tuple(previous):
             feedback = "RUNTIME_REPAIR_SCENE_ORDER_CHANGED"
+            if log: log("运行修复", f"第 {round_index} 轮未通过：{public_render_diagnostic(feedback)}")
             continue
         scope_error = validate_runtime_repair_preservation(previous, merged, last_error)
         if scope_error:
             feedback = scope_error
+            if log: log("运行修复", f"第 {round_index} 轮未通过：{public_render_diagnostic(feedback)}")
             continue
+        if dict(merged) == previous:
+            if log: log("运行修复", f"第 {round_index} 轮未修改源码，停止无效重复渲染")
+            break
         candidate = attempts / f"round_{round_index}"
+        if phase: phase(f"第 {round_index} 轮修复代码校验")
         try:
             generated = write_scenes(
                 merged, candidate / "scenes",
@@ -223,14 +285,18 @@ def repair_rendered_lesson(
             built.write(candidate / "scene_contract.json")
             if cancel_check:
                 cancel_check()
+            if log: log("运行修复", f"第 {round_index} 轮静态校验通过，重新渲染")
+            if phase: phase(f"第 {round_index} 轮重新渲染")
             result = render_candidate(candidate)
             if log:
                 log("运行修复", f"第 {round_index} 轮通过真实渲染")
             return candidate, result
         except SceneCodeRejected as exc:
             feedback = "RUNTIME_REPAIR_STATIC_REJECTED: " + "; ".join(exc.errors[:8])
+            _record_render_diagnostic(log, feedback, f"第 {round_index} 轮静态校验失败")
         except EngineError as exc:
             last_error = _diagnostic(candidate, exc)
+            _record_render_diagnostic(log, last_error, f"第 {round_index} 轮重新渲染失败")
             feedback = ""
             import shutil
             shutil.rmtree(candidate / "work", ignore_errors=True)
@@ -241,7 +307,7 @@ def repair_rendered_lesson(
             }
     raise RuntimeError(
         "RUNTIME_REPAIR_EXHAUSTED: 真实渲染自动修复失败；"
-        + last_error[:450] + ("；" + feedback[:200] if feedback else "")
+        + public_render_diagnostic(last_error) + ("；" + public_render_diagnostic(feedback) if feedback else "")
     )
 
 

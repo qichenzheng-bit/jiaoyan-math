@@ -541,3 +541,15 @@ def test_supplementary_caption_uses_horizontal_layout():
     assert ".arrange(RIGHT," in text
     assert ".arrange(DOWN," not in text
     assert "split_mixed_caption(display)" in text
+
+
+def test_public_render_diagnostic_has_actual_location_but_no_private_data():
+    path=OVERLAY/"pipeline/runtime_render_repair.py"
+    tree=ast.parse(path.read_text())
+    nodes=[n for n in tree.body if (isinstance(n,ast.FunctionDef) and n.name=="public_render_diagnostic") or (isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="_SCENE_NAME_RE" for t in n.targets))]
+    import re
+    ns={"re":re}
+    exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),"exec"),ns)
+    msg=ns["public_render_diagnostic"]('SCENE_RENDER_FAILED: scene_02\n  File "/private/secret/scene_02.py", line 86\nEngineError: LAYOUT_DERIVATION_TOO_TALL: secret-key')
+    assert "推导区域高度不足" in msg and "scene_02.py 第 86 行" in msg and "EngineError" in msg
+    assert "secret" not in msg and "/private" not in msg

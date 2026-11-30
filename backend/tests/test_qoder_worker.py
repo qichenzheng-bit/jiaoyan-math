@@ -440,3 +440,28 @@ def test_video_token_usage_grouping_and_legacy_migration(tmp_path,monkeypatch):
     call({"input_tokens":True,"output_tokens":0})
     row=worker.credit_ledger("group_id="+group)[1]["rows"][0]
     assert row["input_tokens"] is None and row["output_tokens"]==50 and row["total_tokens"] is None
+
+
+def test_video_hex_group_compatible_with_existing_worker(tmp_path,monkeypatch):
+    from app.api import qoder
+    from urllib.parse import urlsplit,parse_qs
+    from uuid import UUID,uuid4
+    monkeypatch.setattr(worker.Path,"home",lambda:tmp_path)
+    engine_id="12345678123412341234123456789abc"
+    canonical=str(UUID(engine_id))
+    for credits in (1.25,0.5):
+        job={"id":str(uuid4()),"state":"running"}
+        worker.credit_start(job,{"model":"Auto","credit_group":canonical},"video_other")
+        worker.credit_event(job,{"type":"result","total_credits":credits,"usage":{"input_tokens":10,"output_tokens":5}})
+        job["state"]="done"
+        worker.credit_save(job)
+    def request(method,path):
+        assert parse_qs(urlsplit(path).query)["group_id"]==[canonical]
+        status,result=worker.credit_ledger(urlsplit(path).query)
+        assert status==200
+        return result
+    monkeypatch.setattr(qoder,"request",request)
+    result=qoder.credit_ledger(group_id=engine_id)
+    row=result["rows"][0]
+    assert row["group_id"]==engine_id and row["calls"]==2
+    assert (row["credits"],row["input_tokens"],row["output_tokens"])==(1.75,20,10)

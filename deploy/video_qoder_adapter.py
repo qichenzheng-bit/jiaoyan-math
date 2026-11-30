@@ -10,7 +10,7 @@ import os
 import hmac
 from threading import Event
 from contextvars import ContextVar
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 SOCKET = "/run/jiaoyan-qoder/worker.sock"
 MAX_RESPONSE = 2_000_000
@@ -208,6 +208,9 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
         from weiguang_backend.services.task_control import active_job
         business_job=active_job()
         credit_kind={"generate":"video_generate","edit":"video_edit"}.get(job_prompt_data().get("kind"),"video_other")
+        # Worker 27 accepts canonical UUID groups; engine uses UUID.hex.
+        # Preserve one business group per engine job, not one per model call.
+        group=str(UUID(str(business_job))) if business_job else ident
         duration = max(1, min(900, math.ceil(timeout or 900)))
         deadline = started + duration
         while True:
@@ -220,7 +223,7 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
             requested = True
             code, data = request("POST","/video/start",{
                 "id":ident,"model":model,"prompt":prompt,"system":system_prompt_file,
-                "effort":effort,"timeout":remaining,"credit_group":str(business_job or ident),"credit_kind":credit_kind,**({"attachment":attachment} if attachment else {})})
+                "effort":effort,"timeout":remaining,"credit_group":group,"credit_kind":credit_kind,**({"attachment":attachment} if attachment else {})})
             if code != 409 or "已有模型任务" not in str(data.get("detail","")):
                 break
             time.sleep(1)

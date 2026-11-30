@@ -158,7 +158,7 @@ def run(ctx, state) -> None:
                 client=repair_client, fps=fps, original_error=exc,
                 render_candidate=render_from, watermark_style=watermark_style,
                 images=reference_images,
-                log=reporter.log,
+                log=reporter.log, phase=reporter.phase,
                 cancel_check=lambda: assert_running(SessionLocal, job_id),
             )
             source_folder = repaired_folder
