@@ -46,7 +46,7 @@ def test_no_match_and_budget():
         bundle.ensure_budget(fixed, "题"*50000)
 
 
-def test_new_complete_example_drafts_are_python_syntax():
+def test_all_complete_example_drafts_are_python_syntax():
     entries = json.loads((bundle.PROMPTS_DIR / "examples/index.json").read_text())
     assert len(entries) == 64
     assert len([r for r in entries if r["kind"] == "complete"]) == 22
@@ -54,7 +54,7 @@ def test_new_complete_example_drafts_are_python_syntax():
     assert len([r for r in entries if r.get("scope") == "without_proof"]) == 6
     assert len([r for r in entries if r.get("scope") == "knowledge"]) == 10
     for item in entries:
-        if item["status"] != "new_complete_draft_unverified":
+        if item["kind"] != "complete":
             continue
         body = (bundle.PROMPTS_DIR / "examples" / item["path"]).read_text()
         import re
