@@ -410,3 +410,26 @@ def test_narrow_operations_are_pinned_and_keep_full_edit_contract(monkeypatch, t
     (tmp_path / "prompt_snapshot.json").write_text(json.dumps(rules), encoding="utf-8")
     assert bundle.repair_system(tmp_path, "错误", static_only=True) == rules["static_repair_system"]
     assert bundle.repair_system(tmp_path, "错误") == rules["repair_system"]
+
+def test_caption_and_first_generation_technical_rules():
+    caption = bundle.entry("shared/11_caption_sync.md")
+    assert "优先分段而非缩小字号" in caption
+    assert "禁止额外公式行" in caption
+    technical = bundle.entry("shared/13_manim_technical.md")
+    assert "输出前在本次生成内部完成，不另调用模型" in technical
+    assert "不另调用模型" in technical
+
+def test_runtime_diagnostic_preserves_error_code_and_traceback(tmp_path):
+    path = OVERLAY / "pipeline/runtime_render_repair.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    definition = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_diagnostic")
+    namespace = {"Path": Path}
+    exec(compile(ast.Module(body=[definition], type_ignores=[]), str(path), "exec"), namespace)
+    work = tmp_path / "work"
+    work.mkdir()
+    for index in range(3):
+        (work / f"scene_{index:02d}.error.log").write_text("x"*20000+"\nValueError: final traceback", encoding="utf-8")
+    result = namespace["_diagnostic"](tmp_path, RuntimeError("SCENE_RENDER_FAILED: scene_01"))
+    assert result.startswith("SCENE_RENDER_FAILED: scene_01")
+    assert result.endswith("ValueError: final traceback")
+    assert len(result) <= 12000

@@ -70,6 +70,11 @@ def _repair_prompt(source: LessonSource, errors: list[str],
                    watermark_style: dict | None = None,
                    repair_loci: list[dict] | None = None) -> str:
     targets = _failed_scenes(errors, previous)
+    if repair_loci:
+        located = {item.get("scene_id") for item in repair_loci}
+        # Runtime traceback locations are explicit; do not send unrelated scenes.
+        if located and located <= previous.keys():
+            targets = {name: code for name, code in previous.items() if name in located}
     blocks = "\n\n".join(
         f"```python title={name}\n{code.rstrip()}\n```"
         for name, code in sorted(targets.items())

@@ -36,16 +36,20 @@ def repairable_render_error(error: Exception) -> bool:
 
 
 def _diagnostic(folder: Path, error: Exception) -> str:
-    parts = [str(error)]
+    # Keep the error code AND the final traceback inside the model prompt budget.
+    header = str(error)[:2000]
+    parts = []
     for log in sorted((folder / "work").glob("*.error.log")):
         try:
             text = log.read_text(encoding="utf-8")
             if len(text) > 15000:
                 text = text[:3000] + "\n...[truncated]...\n" + text[-12000:]
             parts.append(f"[{log.stem}] " + text)
-        except OSError:
+        except (OSError, UnicodeError):
             pass
-    return "\n".join(parts)[-24000:]
+    tail = "\n".join(parts)
+    budget = 12000 - len(header) - 1
+    return header + ("\n" + tail[-budget:] if tail else "")
 
 
 _SCENE_NAME_RE = re.compile(r"\b(scene_\d{2,3})\b")
@@ -166,13 +170,14 @@ def repair_rendered_lesson(
     if not previous:
         raise RuntimeError("RUNTIME_REPAIR_SOURCE_MISSING")
     last_error = _diagnostic(current, original_error)
+    feedback = ""
     known = set()
     for round_index in range(1, MAX_RUNTIME_REPAIRS + 1):
         if cancel_check:
             cancel_check()
         if log:
             log("运行修复", f"真实 Manim 渲染报错，AI 定向修复第 {round_index}/{MAX_RUNTIME_REPAIRS} 轮")
-        signature = (last_error[:1200], tuple(previous.items()))
+        signature = (last_error, feedback, tuple(previous.items()))
         if signature in known:
             break
         known.add(signature)
@@ -180,7 +185,7 @@ def repair_rendered_lesson(
         response = invoke_scene_model(
             client, system=(prompt_bundle.JOB_RULES_PROVIDER().get('repair_system') or entry('manim_repair.md')+SEP+shared_specs()),
             user_json=_repair_prompt(
-                source, ["RUNTIME_RENDER_ERROR: " + last_error[:14000]],
+                source, ["RUNTIME_RENDER_ERROR: " + last_error] + ([feedback] if feedback else []),
                 previous, fps=fps, watermark_style=watermark_style,
                 repair_loci=loci,
             ),
@@ -188,7 +193,7 @@ def repair_rendered_lesson(
         )
         blocks = extract_blocks(response.text)
         if not blocks:
-            last_error = "RUNTIME_REPAIR_NO_CODE"
+            feedback = "RUNTIME_REPAIR_NO_CODE"
             continue
         # 运行错误恢复只能修现有源码，不能重新生成/删除整幕，
         # 也不能把无标题代码错套到多幕课程的第一幕。
@@ -196,15 +201,15 @@ def repair_rendered_lesson(
         if (len(titles) != len(set(titles))
                 or any(name and name not in previous for name in titles)
                 or (len(previous) > 1 and any(not name for name in titles))):
-            last_error = "RUNTIME_REPAIR_UNAUTHORIZED_SCENE_CHANGE"
+            feedback = "RUNTIME_REPAIR_UNAUTHORIZED_SCENE_CHANGE"
             continue
         merged = _merge(previous, blocks)
         if tuple(name for name, _code in merged) != tuple(previous):
-            last_error = "RUNTIME_REPAIR_SCENE_ORDER_CHANGED"
+            feedback = "RUNTIME_REPAIR_SCENE_ORDER_CHANGED"
             continue
         scope_error = validate_runtime_repair_preservation(previous, merged, last_error)
         if scope_error:
-            last_error = scope_error
+            feedback = scope_error
             continue
         candidate = attempts / f"round_{round_index}"
         try:
@@ -223,9 +228,10 @@ def repair_rendered_lesson(
                 log("运行修复", f"第 {round_index} 轮通过真实渲染")
             return candidate, result
         except SceneCodeRejected as exc:
-            last_error = "; ".join(exc.errors[:8])
+            feedback = "RUNTIME_REPAIR_STATIC_REJECTED: " + "; ".join(exc.errors[:8])
         except EngineError as exc:
             last_error = _diagnostic(candidate, exc)
+            feedback = ""
             import shutil
             shutil.rmtree(candidate / "work", ignore_errors=True)
             if not repairable_render_error(exc):
@@ -235,7 +241,7 @@ def repair_rendered_lesson(
             }
     raise RuntimeError(
         "RUNTIME_REPAIR_EXHAUSTED: 真实渲染自动修复失败；"
-        + last_error[:450]
+        + last_error[:450] + ("；" + feedback[:200] if feedback else "")
     )
 
 
