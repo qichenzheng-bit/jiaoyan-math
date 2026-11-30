@@ -312,3 +312,41 @@ def test_research06_9_summary_transfer_and_scope_isolation():
         assert "教学路径收束与方法迁移（知识单元）" not in rules[key]
     assert "不是固定的三步积分法" in bundle.entry("examples/teaching/B18_summary.md")
     assert "无证明课程仅总结" in bundle.entry("examples/knowledge/teaching/F10.md")
+
+
+def test_final_prompt_budgets_and_scope_isolation():
+    entries = json.loads((bundle.PROMPTS_DIR / "examples/index.json").read_text())
+    by_id = {rec["id"]: rec for rec in entries}
+    all_tags = sorted({keyword for rec in entries for keyword in rec["keywords"]})
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        context = {"business_type": business, "teaching_type": typ}
+        base = bundle.capture_rules({"source_context": context}, "", "", "题源")
+        assert base["examples"] == []
+        for variant in [base, *base.get("resolved_scopes", {}).values()]:
+            for key in ("system", "repair_system", "editor_system"):
+                if key in variant:
+                    assert len(variant[key].encode("utf-8")) < 40000
+                    bundle.ensure_budget(variant[key], "题源")
+        meta = {"source_context": context, "tags": all_tags}
+        selected = bundle.capture_rules(meta, "", "", "题源")
+        assert selected == bundle.capture_rules(meta, "", "", "题源")
+        bundle.ensure_budget(selected["system"], "题源")
+        counts = {"complete": 0, "teaching": 0, "technical": 0}
+        ids = [item["id"] for item in selected["examples"]]
+        assert ids and len(ids) == len(set(ids))
+        for ident in ids:
+            rec = by_id[ident]
+            counts[rec["kind"]] += 1
+            scope = rec.get("scope", "question" if rec["kind"] == "complete" else "shared")
+            if business == "question":
+                assert scope in {"question", "shared"}
+            else:
+                assert scope in {"shared", "knowledge", typ}
+                assert ident not in {"B01", "B02", "B03", "B04", "B15", "B16", "B17", "B18"}
+            assert len(next(item["sha256"] for item in selected["examples"] if item["id"] == ident)) == 64
+        assert counts["complete"] <= 1
+        assert counts["teaching"] <= 3
+        assert counts["technical"] <= 2
+        assert selected["repair_system"] == base["repair_system"]
+        assert selected["editor_system"] == base["editor_system"]
