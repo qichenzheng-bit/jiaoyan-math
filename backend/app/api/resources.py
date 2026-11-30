@@ -43,6 +43,13 @@ def save_source_metadata(db,row,body):
     if row.subject:d.subjects=list(dict.fromkeys([row.subject,*(d.subjects or [])]))
     d.revision+=1;d.updated_at=now()
 
+class SourceNumberEdit(BaseModel):
+    source_id:str=Field(max_length=36)
+    provenance_role:Literal["original","reproduced","adapted"]
+    document_id:str|None=Field(default=None,max_length=36)
+    item_uid:str|None=Field(default=None,max_length=36)
+    original_question_number:str=Field(default="",max_length=40)
+
 class Draft(BaseModel):
     kind:Kind
     title:str=Field(min_length=1,max_length=200)
@@ -70,12 +77,13 @@ class Draft(BaseModel):
     dedup_reason:str=Field(default="",max_length=200)
     question_data:QuestionData|None=None
     catalog:SourceMetadata|None=None
+    source_number_edits:list[SourceNumberEdit]=Field(default_factory=list,max_length=1000)
     @model_validator(mode="before")
     @classmethod
     def structure(cls,value):return normalize_payload(value)
 
 def clean(body,db):
-    d=body.model_dump(exclude={"revision","catalog"})
+    d=body.model_dump(exclude={"revision","catalog","source_number_edits"})
     d["difficulty"]=body.difficulty or ""
     for key in ("title","content"):
         if not d[key].strip(): raise HTTPException(422,"标题和内容不能为空")
@@ -179,6 +187,39 @@ def change_primary(db,row,source_id):
         else: db.add(ResourceSourceLink(resource_id=row.id,source_id=source_id,provenance_role="original",original_question_number="",chapter="",note="",is_primary=True,role_verified=False,page_start=None,page_end=None))
     row.source_id=source_id
     if old or source_id: row.sources_revision+=1
+def apply_source_number_edits(db,row,edits):
+    """Update only the selected source occurrence; keep all page and provenance metadata."""
+    if not edits:return False
+    if row.kind!="question":raise HTTPException(422,"仅题目可以修改来源题号")
+    linked={(l.source_id,l.provenance_role):l for l in links(db,row)}
+    seen=set()
+    changed=False
+    for edit in edits:
+        key=(edit.source_id,edit.provenance_role,edit.document_id,edit.item_uid)
+        if key in seen:raise HTTPException(422,"重复题号修改")
+        seen.add(key)
+        link=linked.get(key[:2])
+        if link is None:raise HTTPException(409,"来源关联已变化，请重新加载")
+        number=edit.original_question_number.strip()
+        rows=list(link.occurrences or [])
+        if rows:
+            idx=next((i for i,o in enumerate(rows) if o.get("document_id")==edit.document_id and o.get("item_uid")==edit.item_uid),None)
+            if idx is None:raise HTTPException(409,"出现位置已变化，请重新加载")
+            if rows[idx].get("original_question_number","")==number:continue
+            updated={**rows[idx],"original_question_number":number}
+            if any(i!=idx and all(o.get(k)==updated.get(k) for k in ("original_question_number","page_start","page_end","chapter")) for i,o in enumerate(rows)) and (number or updated.get("page_start") or updated.get("chapter")):
+                raise HTTPException(409,"该出现位置已存在")
+            rows[idx]=updated
+            link.occurrences=rows
+            link.original_question_number=rows[0].get("original_question_number","")
+        else:
+            if edit.document_id is not None or edit.item_uid is not None:raise HTTPException(409,"出现位置已变化，请重新加载")
+            if link.original_question_number==number:continue
+            link.original_question_number=number
+        changed=True
+    if changed:row.sources_revision+=1
+    return changed
+
 def snapshot(db,row):
     protect_resource_images(db,row)
     if row.kind=="source":
@@ -649,11 +690,16 @@ def update(id:str,body:Draft,db:Session=Depends(get_db),user:User=Depends(curren
     for k,v in d.items(): setattr(row,k,v)
     if row.source_id!=primary: change_primary(db,row,primary)
     if row.kind=="source":save_source_metadata(db,row,body.catalog)
+    before_sources=link_view(db,row) if body.source_number_edits else None
+    numbers_changed=apply_source_number_edits(db,row,body.source_number_edits)
     # Recorded knowledge edits are independent from existing graph mappings.
     row.revision+=1;row.updated_at=now()
     if row.kind=="question" and (row.solution!=before["solution"] or row.answer!=before["answer"] or row.content!=before["content"]):
         enqueue_recommendation(db,row,user.id)
         record_bank_history(db,row.id,"question_edit",before,view(row),user.id,row.revision)
+    if numbers_changed:
+        db.flush()
+        record_bank_history(db,row.id,"source_number_edit",before_sources,link_view(db,row),user.id,row.revision)
     snapshot(db,row);audit(db,"resource.update",user.id);db.commit()
     return view(row)
 
