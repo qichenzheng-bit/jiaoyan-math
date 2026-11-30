@@ -157,3 +157,42 @@ def test_research08_speech_and_cue_rules():
     assert 'self.end_cue("A01_cancel")' in sample
     speech = bundle.entry("examples/technical/C09_speech.md")
     assert "2πr" in speech and "pie" in speech and "x 1 等于零" in speech
+
+
+def test_research08_synchronization_and_static_contract():
+    titles = (
+        "## 08.5 口播与板书同步",
+        "## 08.6 口播与数学图像同步",
+        "## 08.7 字幕生成与数学混排",
+        "## 08.8 口播停顿与教学衔接",
+        "## 08.10 口播、字幕与时间轴技术契约",
+    )
+    phrases = (
+        "不提前展示未建立的推导及结论", "未讲完不擦除",
+        "静态解释保持稳定", "引用对象保持可见",
+        "默认 caption_math 传空字符串", "必要时用 caption_text",
+        "不截断公式、上下标、范围、必要条件或否定关系",
+        "优先分段而非缩小字号", "完整语义边界静默衔接",
+        "按依赖继承完整题干", "不刻意控制情绪、重音或互动",
+        "不执行TTS、不试渲染", "禁止 cue 嵌套",
+        "不新增时间控制协议",
+    )
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
+        for variant in [rules, *rules.get("resolved_scopes", {}).values()]:
+            for key in ("system", "repair_system", "editor_system"):
+                if key not in variant:
+                    continue
+                prompt = variant[key]
+                for title in titles:
+                    assert prompt.count(title) == 1
+                for phrase in phrases:
+                    assert phrase in prompt
+                assert "## 08.9" not in prompt
+        assert len(rules["system"].encode("utf-8")) < 40000
+    assert "字幕" in bundle.entry("manim_repair.md")
+    assert "不在 cue 外 play/wait" in bundle.entry("examples/technical/C03_timing.md")
+    assert "不截断分式、上下标及适用条件" in bundle.entry("examples/technical/C09_speech.md")
+    assert "不重画原区域" in bundle.entry("examples/teaching/B12_integral_scan.md")
+    assert "静态恢复完整题干" in bundle.entry("examples/technical/C10_scene_restore.md")
