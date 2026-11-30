@@ -139,7 +139,7 @@ def narrow_operation_rules():
     technical = entry("shared/13_manim_technical.md")
     # Static fixes may need the exact helper signatures; retain technical
     # contracts but omit the unrelated teaching decision system and examples.
-    static = SEP.join([entry("manim_repair.md"), technical,
+    static = SEP.join([entry("manim_repair.md"), technical, entry("shared/11_caption_sync.md"),
         "保留原课已采用的全部教学规则与数学内容，不重新设计；只修复当前静态错误或直接依赖。按技术契约及当前源码核查必要的辅助函数签名。"])
     voice = SEP.join([entry("manim_editor.md"), entry("shared/10_speech.md"),
         "本任务只改读音。严格保持场景顺序和所有非 tts_text 源码；不执行教学重写。"])
