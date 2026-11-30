@@ -75,6 +75,15 @@ def choose_examples(meta, problem, solution, system, user, *, business='question
         selected.append({"id": rec["id"], "sha256": hashlib.sha256(content.encode()).hexdigest()})
     return system, selected
 
+def knowledge_operation_rules(shared, scoped):
+    """Use identical operation contracts for explicit and resolved auto scopes."""
+    repair = SEP.join([entry("manim_repair.md"), shared, scoped,
+                       "题源字段指可信知识单元、证明及已关联例题；不改变其数学内容或教学类型。"])
+    editor = SEP.join([entry("manim_editor.md"), shared, scoped,
+                       "当前课程主体为知识单元；仅按明确指令修改对应知识解释、证明、例题及必要衔接，不改变教学类型。"])
+    return {"repair_system": repair, "editor_system": editor}
+
+
 def capture_rules(meta, problem, solution, user):
     """Read all necessary rule text once, before the job is committed."""
     context = (meta or {}).get("source_context") or {}
@@ -87,9 +96,8 @@ def capture_rules(meta, problem, solution, user):
         # Existing complete example classroom and question-only teaching references
         # must not be injected into a knowledge lesson as a full-course template.
         system, selected = choose_examples(meta, problem, solution, fixed, user, business="knowledge", teaching_type=teaching_type)
-        repair = SEP.join([entry("manim_repair.md"), shared, scoped, "题源字段指可信知识单元、证明及已关联例题；不改变其数学内容或教学类型。"])
-        editor = SEP.join([entry("manim_editor.md"), shared, scoped, "当前课程主体为知识单元；仅按明确指令修改对应知识解释、证明、例题及必要衔接。"])
-        result = {"version":"v1", "business_type":business, "teaching_type":teaching_type, "shared_sha256":hashlib.sha256(shared.encode()).hexdigest(), "scope_sha256":hashlib.sha256(scoped.encode()).hexdigest(), "examples":selected, "system":system, "repair_system":repair, "editor_system":editor}
+        operations = knowledge_operation_rules(shared, scoped)
+        result = {"version":"v1", "business_type":business, "teaching_type":teaching_type, "shared_sha256":hashlib.sha256(shared.encode()).hexdigest(), "scope_sha256":hashlib.sha256(scoped.encode()).hexdigest(), "examples":selected, "system":system, **operations}
         if teaching_type == "auto":
             # Capture both possible edit/repair scopes at submission. Once the
             # generation declares its type, select the pinned alternative.
@@ -97,8 +105,7 @@ def capture_rules(meta, problem, solution, user):
             for typ in ("with_proof","without_proof"):
                 rules=knowledge_rules(typ)
                 result["resolved_scopes"][typ] = {
-                    "repair_system":SEP.join([entry("manim_repair.md"),shared,rules,"仅修复技术错误，保留知识单元及关联例题。"]),
-                    "editor_system":SEP.join([entry("manim_editor.md"),shared,rules,"仅修改用户明确要求的知识单元教学内容及必要衔接。"]),
+                    **knowledge_operation_rules(shared, rules),
                     "scope_sha256":hashlib.sha256(rules.encode()).hexdigest()}
         return result
     fixed = entry("manim_teacher.md") + SEP + shared
