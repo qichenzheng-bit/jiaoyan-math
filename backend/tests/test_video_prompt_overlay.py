@@ -225,3 +225,26 @@ def test_research06_5_classification_and_constraints():
     assert "a\\ne1" in sample
     assert "(-1,2)" in sample
     assert "a>\\sqrt2-1" in sample
+
+
+def test_research06_6_choice_routes_and_option_knowledge():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "选择题差异化讲解与选项知识点" in shared
+        assert "不强制分析其他选项" in shared
+        assert "多选题必须对全部选项建立充分的数学判断依据" in shared
+        assert "判定方法及本选项对应关系" in shared
+        assert "反例需满足的条件及构造方向" in shared
+        assert "区分命题正误与是否被选中" in shared
+        assert "数学依据充分建立后才标记" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "多选题", "可逆 矩阵 对角化", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "选择题差异化讲解与选项知识点" in rules[key]
+    for typ in ("with_proof", "without_proof"):
+        assert "关联或自拟选择题遵循公共选择题差异化讲解" in bundle.knowledge_rules(typ)
+    sample = bundle.entry("examples/teaching/B16_choices.md")
+    assert "计算型单选" in sample
+    assert "几何重数等于代数重数" in sample
+    assert "n-1" in sample
+    assert "n=1" in sample
