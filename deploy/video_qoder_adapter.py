@@ -75,7 +75,7 @@ def job_rules():
     rules=dict(data.get('rules') or {})
     if data.get('kind')=='edit' and rules.get('inherited_supplement'):
         supplement='\n\n原课教学补充要求（当前明确指令优先）：\n'+rules['inherited_supplement']
-        for key in ('system','repair_system'):
+        for key in ('system','repair_system','static_repair_system'):
             if key in rules:rules[key]+=supplement
     return rules
 

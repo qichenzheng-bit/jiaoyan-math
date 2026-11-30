@@ -86,8 +86,9 @@ def test_research05_knowledge_error_rules_and_approved_examples():
     question = bundle.shared_specs("question")
     knowledge = bundle.shared_specs("knowledge")
     course = bundle.knowledge_rules("with_proof")
-    assert "知识点讲解（考研数学例题）" in question
-    assert "知识点讲解（考研数学例题）" not in knowledge
+    assert question.count("## 通用知识点讲解与复用") == 1
+    assert knowledge.count("## 通用知识点讲解与复用") == 1
+    assert "按原文顺序完整连贯朗读" in knowledge
     for scope in (question, knowledge):
         assert "必要推理与提醒的区别" in scope
         assert "实际风险" in scope
@@ -376,3 +377,36 @@ def test_research12_guidance_board_and_optional_summary():
                 bundle.ensure_budget(prompt, "题源")
     assert "所有必需引导均须有对应板书" in bundle.entry("examples/teaching/B03_guidance.md")
     assert "不强制总结" in bundle.entry("examples/teaching/B18_summary.md")
+
+def test_runtime_notes_replace_unverified_code_and_are_complete():
+    records = json.loads(bundle.entry("examples/index.json"))
+    notes = json.loads(bundle.entry("examples/runtime_notes.json"))
+    assert set(notes) == {r["id"] for r in records}
+    assert all(note.strip() and " ```python" not in note and "class " not in note for note in notes.values())
+    rules = bundle.capture_rules({"tags": ["泰勒"]}, "求极限", "泰勒展开", "题源")
+    assert "A01" in {x["id"] for x in rules["examples"]}
+    assert "非代码模板" in rules["system"]
+    assert "class A01Lesson" not in rules["system"]
+    assert "matrix_chain(" not in rules["system"]
+    assert "线代—" not in rules["system"]
+    matrix = bundle.capture_rules({"tags": ["矩阵"]}, "矩阵", "初等行变换", "题源")
+    assert "matrix_chain(" in matrix["system"]
+    assert "线代—" in matrix["system"]
+    assert "integral_area_with_sweep(" not in matrix["system"]
+    empty = bundle.capture_rules({"source_context": {"source_name": "泰勒积分矩阵"}}, "证明", "计算", "题源")
+    assert empty["examples"] == []
+
+def test_narrow_operations_are_pinned_and_keep_full_edit_contract(monkeypatch, tmp_path):
+    rules = bundle.capture_rules({}, "", "", "题源")
+    assert len(rules["static_repair_system"]) < len(rules["repair_system"])
+    assert len(rules["voice_editor_system"]) < len(rules["editor_system"])
+    assert "仅调整具体技术错误及其必要依赖" in rules["static_repair_system"]
+    assert "静态校验只检查语法" in rules["static_repair_system"]
+    assert "tts_text" in rules["voice_editor_system"]
+    assert "NO_MATCH" in rules["voice_editor_system"]
+    monkeypatch.setattr(bundle, "JOB_RULES_PROVIDER", lambda: rules)
+    assert bundle.editor_rules(voice_only=True) == rules["voice_editor_system"]
+    assert bundle.editor_rules() == rules["editor_system"]
+    (tmp_path / "prompt_snapshot.json").write_text(json.dumps(rules), encoding="utf-8")
+    assert bundle.repair_system(tmp_path, "错误", static_only=True) == rules["static_repair_system"]
+    assert bundle.repair_system(tmp_path, "错误") == rules["repair_system"]

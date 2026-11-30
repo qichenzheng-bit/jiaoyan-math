@@ -121,7 +121,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
                                   watermark_style=watermark_style)
             response = invoke_scene_model(
                 client,
-                system=repair_system(folder, user),
+                system=repair_system(folder, user, static_only=True),
                 user_json=user,
                 timeout=1800, images=list(images) or None,
             )

@@ -12,7 +12,7 @@ def capture(kind, teaching_type="auto"):
 
 def test_scoped_rules(monkeypatch):
     before = [capture("question"), capture("knowledge","with_proof"), capture("knowledge","without_proof")]
-    assert len(bundle.COMMON) == 10
+    assert len(bundle.COMMON) == 12
     assert "含证明专项" not in before[0]["system"]
     assert "无证明专项" not in before[1]["system"]
     assert "含证明专项" not in before[2]["system"]

@@ -37,7 +37,7 @@ def test_research07_layout_and_full_question_rules():
         rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
         for key in ("system", "repair_system", "editor_system"):
             prompt = rules[key]
-            assert prompt.count("## 07.1 自适应布局决策") == 1
+            assert prompt.count("## 自适应布局决策") == 1
             assert "推导区域整体居中、内部对齐" in prompt
             assert "完整题干、全部条件、选项和小问在本题讲解全程保留" in prompt
             assert "不固定左右比例" in prompt
@@ -56,8 +56,8 @@ def test_research07_visual_decision_layers_and_drawing():
         rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
         for key in ("system", "repair_system", "editor_system"):
             prompt = rules[key]
-            for title in ("## 07.4 数学图像使用决策", "## 07.5 数学图像语义分层",
-                          "## 07.6 数学图像绘制与标注"):
+            for title in ("## 数学图像使用决策", "## 数学图像语义分层",
+                          "## 数学图像绘制与标注"):
                 assert prompt.count(title) == 1
             for rule in ("代数推导已足够清楚时不强行画图", "不强制建立全部层级",
                          "原题静态附图可作完整底图", "间断区间分别绘制", "正确区分空心与实心端点",
@@ -81,8 +81,8 @@ def test_research07_dynamics_views_state_and_static_boundary():
                 if key not in variant:
                     continue
                 prompt = variant[key]
-                for title in ("## 07.7 数学图像动态演示", "## 07.8 图像迁移与数学视图转换",
-                              "## 07.9 图像状态保留、隐藏与恢复", "## 07.10 布局技术约束与空间不足处理"):
+                for title in ("## 数学图像动态演示", "## 图像迁移与数学视图转换",
+                              "## 图像状态保留、隐藏与恢复", "## 布局技术约束与空间不足处理"):
                     assert prompt.count(title) == 1
                 for rule in ("关联对象由统一数学参数驱动", "关键状态留足观察时间",
                              "禁止将无连续数学对应的视图随意形变", "不引用前一场景局部变量",
@@ -140,8 +140,8 @@ def test_research08_speech_and_cue_rules():
                 if key not in variant:
                     continue
                 prompt = variant[key]
-                for title in ("## 08.1 教师自然口播与数学表达", "## 08.2 数学公式朗读规范",
-                              "## 08.3 自适应教学节奏", "## 08.4 教学语句与口播锚点划分"):
+                for title in ("## 教师自然口播与数学表达", "## 数学公式朗读规范",
+                              "## 自适应教学节奏", "## 教学语句与口播锚点划分"):
                     assert prompt.count(title) == 1
                 for rule in ("π→pie", "ln→lawn", "lg→log", "sin/cos/tan→sine/cosine/tangent",
                              "x_1 读 x 1", "a_ij 读 a i j", "纯读音微调只改 tts_text",
@@ -161,11 +161,11 @@ def test_research08_speech_and_cue_rules():
 
 def test_research08_synchronization_and_static_contract():
     titles = (
-        "## 08.5 口播与板书同步",
-        "## 08.6 口播与数学图像同步",
-        "## 08.7 字幕生成与数学混排",
-        "## 08.8 口播停顿与教学衔接",
-        "## 08.10 口播、字幕与时间轴技术契约",
+        "## 口播与板书同步",
+        "## 口播与数学图像同步",
+        "## 字幕生成与数学混排",
+        "## 口播停顿与教学衔接",
+        "## 口播、字幕与时间轴技术契约",
     )
     phrases = (
         "不提前展示未建立的推导及结论", "未讲完不擦除",

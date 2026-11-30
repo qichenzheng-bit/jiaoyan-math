@@ -19,8 +19,8 @@ class EditOutputError(ValueError):
     pass
 
 
-def editor_system_prompt() -> str:
-    return editor_rules()
+def editor_system_prompt(*, voice_only=False) -> str:
+    return editor_rules(voice_only=voice_only)
 
 
 def manifest_layout_warnings(manifest: dict | None,

@@ -448,7 +448,7 @@ def run_scene_edit(session: Path, *, instruction: str, client, fps: int,
                     previous_layout_warnings=prior_layout_warnings,
                     voice_only=intent.voice_only)
                 response = invoke_scene_model(
-                    client, system=editor_system_prompt(), user_json=payload,
+                    client, system=editor_system_prompt(voice_only=intent.voice_only), user_json=payload,
                     timeout=1800, images=reference_images or None,
                 )
                 answer = response.text
