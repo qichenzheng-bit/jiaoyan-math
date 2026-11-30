@@ -71,7 +71,7 @@ class ProbMcqExample(AuthoredScene):
             "这是线性变换的方差计算，先确定原方差，再利用方差性质。第一，正态分布记号第二项 4 直接就是方差 σ^2，不要当成标准差；第二，线性变换方差 D(aX+b) = a^2 D(X)，常数 -3 消去、系数 2 必须平方。",
             "",
             pause_before_seconds=0.45,
-            tts_text="先明确两个关键知识点，同时避开两个常见坑：第一，正态分布记号第二项 4 直接就是方差 sigma 平方，不要当成标准差；第二，线性变换方差 D a X 加 b 等于 a 平方 D X，常数负 3 消去、系数 2 必须平方。",
+            tts_text="这是线性变换的方差计算，先确定原方差，再利用方差性质。第一，正态分布记号第二项 4 直接就是方差 sigma 平方，不要当成标准差；第二，线性变换方差 D a X 加 b 等于 a 平方 D X，常数负 3 消去、系数 2 必须平方。",
         )
         self.play(Transform(stem, stem_top), run_time=min(0.45, max(0.1, self.cue_time_left() * 0.20)))
         self.play(Write(VGroup(theory, calc1)), FadeIn(warn_tip), run_time=min(0.95, max(0.1, self.cue_time_left() * 0.45)))
