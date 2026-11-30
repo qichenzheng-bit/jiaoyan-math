@@ -411,3 +411,32 @@ def test_credit_ledger_classifies_intake_and_survives_worker_restart(tmp_path,mo
     worker.credit_recover()
     row=worker.credit_ledger("")[1]["rows"][0]
     assert row["running"]==0 and row["unsuccessful"]==1 and row["credits"] is None
+
+def test_video_token_usage_grouping_and_legacy_migration(tmp_path,monkeypatch):
+    import sqlite3
+    from uuid import uuid4
+    monkeypatch.setattr(worker.Path,"home",lambda:tmp_path)
+    with sqlite3.connect(tmp_path/".jiaoyan-credit-ledger.sqlite3") as db:
+        db.execute("""CREATE TABLE credit_calls(id TEXT PRIMARY KEY, group_id TEXT NOT NULL,
+            kind TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL, started INTEGER NOT NULL,
+            finished INTEGER, state TEXT NOT NULL, credits REAL)""")
+        legacy=str(uuid4())
+        db.execute("INSERT INTO credit_calls VALUES(?,?,?,?,?,?,?,?,?)",(legacy,legacy,"video_generate","Auto","default",1,2,"done",1.0))
+    group=str(uuid4())
+    def call(usage):
+        job={"id":str(uuid4()),"state":"running"}
+        worker.credit_start(job,{"model":"Auto","credit_group":group},"video_generate")
+        worker.credit_event(job,{"type":"result","total_credits":1.5,"usage":usage})
+        job["state"]="done"
+        worker.credit_save(job)
+        worker.credit_save(job)
+    call({"input_tokens":100,"output_tokens":20})
+    call({"input_tokens":200,"output_tokens":30})
+    status,data=worker.credit_ledger("group_id="+group)
+    row=data["rows"][0]
+    assert status==200 and data["total"]==1 and row["calls"]==2
+    assert (row["input_tokens"],row["output_tokens"],row["total_tokens"],row["credits"])==(300,50,350,3.0)
+    assert worker.credit_ledger("group_id="+legacy)[1]["rows"][0]["input_tokens"] is None
+    call({"input_tokens":True,"output_tokens":0})
+    row=worker.credit_ledger("group_id="+group)[1]["rows"][0]
+    assert row["input_tokens"] is None and row["output_tokens"]==50 and row["total_tokens"] is None

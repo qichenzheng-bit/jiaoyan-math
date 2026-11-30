@@ -37,7 +37,7 @@ rollback() {
 install -m 644 -o root -g root "$src" "$dest" || rollback
 systemctl restart jiaoyan-qoder.service || rollback
 for _ in $(seq 1 20); do
-  if status 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s.get("usage_discovery") and s.get("credit_ledger") and s.get("worker_version",0)>=26' 2>/dev/null; then
+  if status 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s.get("usage_discovery") and s.get("credit_ledger") and s.get("worker_version",0)>=27 and s.get("token_usage")' 2>/dev/null; then
     echo "QODER_USAGE_READY (account data must still be verified in the web UI)"
     exit 0
   fi

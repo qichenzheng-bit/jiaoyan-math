@@ -94,11 +94,13 @@ def usage_refresh():
         return _usage_error(exc)
 
 @router.get("/credit-ledger")
-def credit_ledger(offset:int=0,since:int=0,kind:str="all"):
+def credit_ledger(offset:int=0,since:int=0,kind:str="all",group_id:str=""):
     from urllib.parse import urlencode
     if not 0<=offset<=1000000 or since<0 or kind not in ("all","video_generate","video_edit","video_other","intake","knowledge","mixed_intake","chat","work","vision"):
         raise HTTPException(422,"无效流水查询")
-    try:return request("GET","/credit-ledger?"+urlencode({"offset":offset,"since":since,"kind":kind}))
+    import re
+    if group_id and not re.fullmatch(r"[0-9a-f-]{36}",group_id):raise HTTPException(422,"无效业务编号")
+    try:return request("GET","/credit-ledger?"+urlencode({"offset":offset,"since":since,"kind":kind,"group_id":group_id}))
     except HTTPException as exc:return _usage_error(exc)
 
 MODEL_KEY = "ai.qoder.model"

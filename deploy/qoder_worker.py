@@ -509,7 +509,7 @@ def status():
         prune_model_waiters()
         available = bool(executable())
         return {"available": available, "detail": "CLI 已安装" if available else "未检测到 qoderclicn",
-                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 26, "credit_ledger":True, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
+                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 27, "credit_ledger":True, "token_usage":True, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
 
 def invoke(model, prompt):
     global verified_at,retained_auth
@@ -558,11 +558,17 @@ def credit_number(value):
 def credit_db():
     db=sqlite3.connect(Path.home()/".jiaoyan-credit-ledger.sqlite3",timeout=3)
     db.row_factory=sqlite3.Row
+    # Serialize schema migration across concurrent readers and writers.
+    db.execute("BEGIN IMMEDIATE")
     db.execute("""CREATE TABLE IF NOT EXISTS credit_calls(
         id TEXT PRIMARY KEY, group_id TEXT NOT NULL, kind TEXT NOT NULL,
         model TEXT NOT NULL, effort TEXT NOT NULL, started INTEGER NOT NULL,
-        finished INTEGER, state TEXT NOT NULL, credits REAL)""")
+        finished INTEGER, state TEXT NOT NULL, credits REAL, input_tokens INTEGER, output_tokens INTEGER)""")
+    columns={row["name"] for row in db.execute("PRAGMA table_info(credit_calls)")}
+    for field in ("input_tokens","output_tokens"):
+        if field not in columns:db.execute("ALTER TABLE credit_calls ADD COLUMN "+field+" INTEGER")
     db.execute("CREATE INDEX IF NOT EXISTS credit_group ON credit_calls(group_id)")
+    db.commit()
     return db
 
 def credit_recover():
@@ -581,18 +587,24 @@ def credit_save(job):
     if "credit_group" not in job:return
     try:
         with credit_db() as db:
-            db.execute("""INSERT INTO credit_calls VALUES (?,?,?,?,?,?,?,?,?)
+            db.execute("""INSERT INTO credit_calls(id,group_id,kind,model,effort,started,finished,state,credits,input_tokens,output_tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,finished=excluded.finished,
-                state=excluded.state,credits=excluded.credits""",
+                state=excluded.state,credits=excluded.credits,input_tokens=excluded.input_tokens,output_tokens=excluded.output_tokens""",
                 (job["id"],job["credit_group"],job["credit_kind"],job["credit_model"],
                  job["credit_effort"],job["credit_started"],
-                 None if job["state"]=="running" else int(time.time()),job["state"],job.get("credits")))
+                 None if job["state"]=="running" else int(time.time()),job["state"],job.get("credits"),job.get("input_tokens"),job.get("output_tokens")))
     except (OSError,sqlite3.Error):pass
 
 def credit_event(job,event):
     if isinstance(event,dict) and event.get("type")=="result":
         value=credit_number(event.get("total_credits"))
         if value is not None:job["credits"]=value
+        # Result usage is independent of Credits; never infer from text length.
+        usage=event.get("usage")
+        if isinstance(usage,dict):
+            for field in ("input_tokens","output_tokens"):
+                value=usage.get(field)
+                if type(value) is int and 0<=value<=2**63-1:job[field]=value
 
 def credit_intake_kind(job,name,args):
     if name not in ("native_intake_review","native_text_review","intake_text"):return
@@ -611,21 +623,29 @@ def credit_ledger(query):
         since=max(0,int(args.get("since",["0"])[0]))
         kind=args.get("kind",["all"])[0]
         if kind!="all" and kind not in CREDIT_KINDS:return 422,{"detail":"无效流水类别"}
+        group=args.get("group_id",[""])[0]
+        if group and not JOB_ID.fullmatch(group):return 422,{"detail":"无效业务编号"}
         with credit_db() as db:
             where=" WHERE g.started>=?"+(" AND g.kind=?" if kind!="all" else "")
             params=[since]+([kind] if kind!="all" else [])
+            if group:
+                where+=" AND g.group_id=?"
+                params.append(group)
             grouped="""SELECT group_id, MIN(started) started, MAX(finished) finished,
                 CASE WHEN COUNT(DISTINCT kind)>1 THEN
                     CASE WHEN SUM(kind IN ('intake','knowledge','mixed_intake'))>0 THEN 'mixed_intake' ELSE MIN(kind) END
                     ELSE MIN(kind) END kind,
                 COUNT(*) calls, COUNT(credits) known_calls, SUM(credits) known_credits,
+                CASE WHEN COUNT(input_tokens)=COUNT(*) THEN SUM(input_tokens) END input_tokens,
+                CASE WHEN COUNT(output_tokens)=COUNT(*) THEN SUM(output_tokens) END output_tokens,
                 SUM(state='running') running, SUM(state IN ('failed','stopped')) unsuccessful
                 FROM credit_calls GROUP BY group_id"""
             totals=db.execute("SELECT COUNT(*) count, SUM(known_credits) known_credits, SUM(calls-known_calls) unknown_calls FROM ("+grouped+") g"+where,params).fetchone()
             rows=[dict(x) for x in db.execute("SELECT * FROM ("+grouped+") g"+where+" ORDER BY started DESC,group_id DESC LIMIT 30 OFFSET ?",params+[offset])]
             for row in rows:
                 row["credits"]=row["known_credits"] if row["known_calls"]==row["calls"] else None
-                row["details"]=[dict(x) for x in db.execute("SELECT id,kind,model,effort,started,finished,state,credits FROM credit_calls WHERE group_id=? ORDER BY started,id LIMIT 30",(row["group_id"],))]
+                row["total_tokens"]=row["input_tokens"]+row["output_tokens"] if row["input_tokens"] is not None and row["output_tokens"] is not None else None
+                row["details"]=[dict(x) for x in db.execute("SELECT id,kind,model,effort,started,finished,state,credits,input_tokens,output_tokens FROM credit_calls WHERE group_id=? ORDER BY started,id LIMIT 30",(row["group_id"],))]
             return 200,{"available":True,"rows":rows,"total":totals["count"],"known_credits":totals["known_credits"],"unknown_calls":totals["unknown_calls"] or 0}
     except (ValueError,TypeError):return 422,{"detail":"无效流水查询"}
     except (OSError,sqlite3.Error):return 503,{"detail":"积分流水暂不可用"}
@@ -715,7 +735,7 @@ def prune_snapshots():
 def native_video_enabled():
     return os.environ.get("WG_NATIVE_VIDEO")=="1"
 
-SDK_VIDEO_SCRIPT = "import asyncio,json,sys,inspect\nfrom qodercn_agent_sdk import QoderAgentOptions,QoderSDKClient,qodercli_auth,ResultMessage,AssistantMessage,TextBlock\ndef emit(event):\n    print(json.dumps(event,ensure_ascii=False),flush=True)\nasync def main():\n    cfg=json.loads(sys.stdin.readline())\n    extra={\"no-session-persistence\":None}\n    if cfg[\"effort\"]!=\"default\":extra[\"reasoning-effort\"]=cfg[\"effort\"]\n    # Preserve the original video prompt; no extra skills, memory or tool actions.\n    opts={\"auth\":qodercli_auth(),\"cwd\":cfg[\"cwd\"],\n          \"model\":cfg[\"model\"],\"tools\":[],\"allowed_tools\":[],\n          \"setting_sources\":[],\"skills\":[],\"strict_mcp_config\":True,\n          \"permission_mode\":\"dontAsk\",\"extra_args\":extra,\"include_partial_messages\":True}\n    if cfg[\"system\"]:opts[\"system_prompt\"]=cfg[\"system\"]\n    if \"memory\" in inspect.signature(QoderAgentOptions).parameters:opts[\"memory\"]={}\n    final=None\n    async with QoderSDKClient(options=QoderAgentOptions(**opts)) as client:\n        await client.query(cfg[\"prompt\"])\n        async for message in client.receive_response():\n            if isinstance(message,AssistantMessage):\n                value=\"\".join(b.text for b in message.content if isinstance(b,TextBlock))\n                if value:emit({\"type\":\"assistant\",\"message\":{\"content\":value}})\n            elif isinstance(message,ResultMessage):\n                final={\"type\":\"result\",\"is_error\":message.subtype!=\"success\" or not isinstance(message.result,str) or not message.result.strip(),\"result\":message.result or \"\",\"total_credits\":getattr(message,\"total_credits\",None)}\n                break\n            elif isinstance(getattr(message,\"event\",None),dict):\n                event=message.event\n                if event.get(\"type\")==\"content_block_delta\" and event.get(\"delta\",{}).get(\"type\")==\"text_delta\":\n                    emit({\"type\":\"stream_event\",\"event\":event})\n    emit(final or {\"type\":\"error\"})\n    if not final or final[\"is_error\"]:sys.exit(1)\ntry:asyncio.run(main())\nexcept Exception:\n    emit({\"type\":\"error\"})\n    sys.exit(1)\n"
+SDK_VIDEO_SCRIPT = "import asyncio,json,sys,inspect\nfrom qodercn_agent_sdk import QoderAgentOptions,QoderSDKClient,qodercli_auth,ResultMessage,AssistantMessage,TextBlock\ndef emit(event):\n    print(json.dumps(event,ensure_ascii=False),flush=True)\nasync def main():\n    cfg=json.loads(sys.stdin.readline())\n    extra={\"no-session-persistence\":None}\n    if cfg[\"effort\"]!=\"default\":extra[\"reasoning-effort\"]=cfg[\"effort\"]\n    # Preserve the original video prompt; no extra skills, memory or tool actions.\n    opts={\"auth\":qodercli_auth(),\"cwd\":cfg[\"cwd\"],\n          \"model\":cfg[\"model\"],\"tools\":[],\"allowed_tools\":[],\n          \"setting_sources\":[],\"skills\":[],\"strict_mcp_config\":True,\n          \"permission_mode\":\"dontAsk\",\"extra_args\":extra,\"include_partial_messages\":True}\n    if cfg[\"system\"]:opts[\"system_prompt\"]=cfg[\"system\"]\n    if \"memory\" in inspect.signature(QoderAgentOptions).parameters:opts[\"memory\"]={}\n    final=None\n    async with QoderSDKClient(options=QoderAgentOptions(**opts)) as client:\n        await client.query(cfg[\"prompt\"])\n        async for message in client.receive_response():\n            if isinstance(message,AssistantMessage):\n                value=\"\".join(b.text for b in message.content if isinstance(b,TextBlock))\n                if value:emit({\"type\":\"assistant\",\"message\":{\"content\":value}})\n            elif isinstance(message,ResultMessage):\n                final={\"type\":\"result\",\"is_error\":message.subtype!=\"success\" or not isinstance(message.result,str) or not message.result.strip(),\"result\":message.result or \"\",\"total_credits\":getattr(message,\"total_credits\",None),\"usage\":getattr(message,\"usage\",None) if isinstance(getattr(message,\"usage\",None),dict) else None}\n                break\n            elif isinstance(getattr(message,\"event\",None),dict):\n                event=message.event\n                if event.get(\"type\")==\"content_block_delta\" and event.get(\"delta\",{}).get(\"type\")==\"text_delta\":\n                    emit({\"type\":\"stream_event\",\"event\":event})\n    emit(final or {\"type\":\"error\"})\n    if not final or final[\"is_error\"]:sys.exit(1)\ntry:asyncio.run(main())\nexcept Exception:\n    emit({\"type\":\"error\"})\n    sys.exit(1)\n"
 
 def chat_run(job, exe, model, prompt, attachment=None):
     video = job.get("video", False)
