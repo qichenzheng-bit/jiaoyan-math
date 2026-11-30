@@ -107,6 +107,10 @@ def test_research07_review_keeps_hard_rules_consistent():
     assert "开场按公共完整题干布局规则展示" in opening
     assert "完整题干、全部条件、选项和小问在本题讲解全程保留" in layout
     assert "切幕不能解决题干自身过高的问题" in layout
+    assert "上一幕末帧中保留对象的实际位置" in layout
+    assert "首个相关有效 cue" in layout
+    assert "不强制所有切幕添加动画" in layout
+    assert "不在 cue 外播放" in bundle.entry("examples/technical/C10_scene_restore.md")
     assert "原题附图若是唯一条件载体，不得整体隐藏" in visual
     assert "保持完整原题和全部选项/小问" in summary
     assert "非题干对象" in bundle.entry("examples/teaching/B13_erase.md")
