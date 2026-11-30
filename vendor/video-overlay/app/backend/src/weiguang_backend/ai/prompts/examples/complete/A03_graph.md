@@ -55,7 +55,7 @@ class IntegralAreaExample(AuthoredScene):
             "为了确定积分上下限，先画坐标系与两条边界曲线，再联立方程 x^2 = x，算出交点横坐标是 x=0 和 x=1。",
             "",
             pause_before_seconds=0.45,
-            tts_text="先画坐标系与两条边界曲线，再联立方程 x 平方等于 x，算出交点横坐标是 x 等于 0 和 x 等于 1。",
+            tts_text="为了确定积分上下限，先画坐标系与两条边界曲线，再联立方程 x 平方等于 x，算出交点横坐标是 x 等于 0 和 x 等于 1。",
         )
         self.play(Transform(stem, stem_top), run_time=min(0.45, max(0.1, self.cue_time_left() * 0.20)))
         self.play(FadeIn(axes_grp), Create(area_grp[1]), Create(area_grp[2]), FadeIn(area_grp[4]), FadeIn(area_grp[5]), Write(s1), run_time=min(1.0, max(0.1, self.cue_time_left() * 0.45)))
