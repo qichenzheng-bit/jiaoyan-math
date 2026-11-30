@@ -505,3 +505,39 @@ def test_narrow_static_repair_has_real_cue_contract():
         assert "严禁再传 caption_math=" in rules[key]
         assert "可选关键字仅 caption_text、tts_text、pause_before_seconds" in rules[key]
         assert "禁止额外公式行" in rules[key]
+
+
+def test_board_helper_repairs_are_narrow_and_preserve_other_animations():
+    spec = importlib.util.spec_from_file_location("cue_normalization", OVERLAY / "pipeline/cue_normalization.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    original = '''from animation_engine.code.board_kit import math_axes_box as axes_box, highlight_clause
+class Example(AuthoredScene):
+    def construct(self):
+        axes, group = axes_box([-1, 1], [-2, 2], width=4, height=3)
+        self.play(highlight_clause(self, group))
+        self.play(highlight_clause(self, group), run_time=1)
+        self.play(FadeIn(group))
+'''
+    fixed, count = mod.normalize_board_helper_source(original)
+    assert count == 2
+    assert "x_length=4, y_length=3" in fixed
+    assert "\n        highlight_clause(self, group)\n" in fixed
+    assert "self.play(highlight_clause(self, group), run_time=1)" in fixed
+    assert "self.play(FadeIn(group))" in fixed
+    assert mod.normalize_board_helper_source(fixed) == (fixed, 0)
+    conflicting = original.replace("width=4, height=3", "width=4, x_length=5, height=3")
+    fixed, count = mod.normalize_board_helper_source(conflicting)
+    assert count == 1
+    assert "width=4, x_length=5, height=3" in fixed
+
+
+def test_supplementary_caption_uses_horizontal_layout():
+    path = ROOT / "vendor/video-overlay/app/animation_engine/src/animation_engine/speech/spoken_captions.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    frame = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_caption_frame")
+    branch = next(n for n in frame.body if isinstance(n, ast.If) and ast.unparse(n.test) == "math and kind != 'math'")
+    text = ast.unparse(branch)
+    assert ".arrange(RIGHT," in text
+    assert ".arrange(DOWN," not in text
+    assert "split_mixed_caption(display)" in text
