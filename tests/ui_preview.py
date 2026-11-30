@@ -997,8 +997,10 @@ with sync_playwright() as p:
                 file_route="**/api/files?name=extra*.png"
                 material_route="**/api/workspaces/agent-work-demo/materials"
                 agent_route="**/api/workspaces/agent-work-demo/agent"
+                uploaded_extra=[]
                 def extra_file(route):
                     name=route.request.url.rsplit("=",1)[1]
+                    uploaded_extra.append(name)
                     route.fulfill(json={"id":name,"name":name,"media_type":"image/png"})
                 def extra_material(route):
                     assert route.request.post_data_json["file_ids"]==[f"extra{i}.png" for i in range(6)]
@@ -1010,16 +1012,25 @@ with sync_playwright() as p:
                         return
                     assert route.request.post_data_json["selected_id"]=="extra-material"
                     assert "extra0.png" in route.request.post_data_json["instruction"]
+                    assert "extra6.png" not in route.request.post_data_json["instruction"]
                     route.fulfill(json={"id":"extra-agent","instruction":route.request.post_data_json["instruction"],"model":"Auto","effort":"medium","state":"done","detail":"已完成"})
                 page.route(file_route,extra_file)
                 page.route(material_route,extra_material)
                 page.route(agent_route,extra_agent)
                 try:
                     page.get_by_role("button",name="添加资料",exact=True).click()
-                    page.get_by_role("dialog",name="添加资料").locator('input[accept="image/*"][multiple]').set_input_files([{"name":f"extra{i}.png","mimeType":"image/png","buffer":png} for i in range(6)])
+                    page.get_by_role("dialog",name="添加资料").locator('input[accept="image/*"][multiple]').set_input_files([{"name":f"extra{i}.png","mimeType":"image/png","buffer":png} for i in range(7)])
                     pending=page.locator(".agent-composer .work-pending-attachments")
                     expect(pending.get_by_alt_text("extra0.png")).to_be_visible()
+                    expect(pending.locator(".wg-attachment-tile")).to_have_count(7)
+                    strip=pending.locator(".wg-attachment-strip")
+                    strip.evaluate("(el)=>el.scrollLeft=el.scrollWidth")
+                    assert strip.evaluate("(el)=>el.scrollLeft>0")
+                    expect(pending.get_by_role("button",name="移除 extra6.png")).to_be_in_viewport()
+                    pending.get_by_role("button",name="移除 extra6.png").click()
                     expect(pending.locator(".wg-attachment-tile")).to_have_count(6)
+                    assert not uploaded_extra
+                    strip.evaluate("(el)=>el.scrollLeft=0")
                     expect(page.get_by_label("继续识别指令")).to_have_value("")
                     send=page.get_by_role("button",name="发送给 AI",exact=True)
                     expect(send).to_be_enabled()
@@ -1036,6 +1047,7 @@ with sync_playwright() as p:
                     with page.expect_request(lambda req:req.url.endswith("/agent") and req.method=="POST"):
                         send.click()
                     expect(pending).to_have_count(0)
+                    assert uploaded_extra==[f"extra{i}.png" for i in range(6)]
                 finally:
                     page.unroute(file_route,extra_file)
                     page.unroute(material_route,extra_material)

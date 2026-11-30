@@ -13,7 +13,7 @@ import {getModelCatalog,modelChoice,rememberModelChoice} from '../components/mod
 import {validModelChoice,type ModelCatalog,type ModelPreferences} from '../components/ReasoningEffort'
 import {confirmAction} from '../components/WorkspaceConfirm'
 import {AttachmentDialog,AttachmentMenu,AttachmentStrip,ResourceAttachmentPicker,type AttachmentItem} from '../components/ComposerAttachments'
-import {OriginalPicker} from '../components/OriginalPicker'
+import {OriginalPicker,type OriginalFile} from '../components/OriginalPicker'
 type AgentPlan={action:'recognize'|'open_batch'|'organize'|'review'|'attach'|'clarify';file_id?:string;file_name?:string;batch_id?:string;job_id?:string;start?:number;end?:number;unit?:string;focus?:string;goal?:'recognition'|'review'|'document';match_fields?:string[];explanation:string;note?:string;references?:{id:string;name:string}[]}
 type WorkflowProgress={stage:string;detail:string;goal?:string;material_id?:string;batch_id?:string;job_id?:string;document_id?:string;recognized?:number;total?:number;verified?:boolean;image_unit?:number;image_total?:number;image_completed?:number;image_review?:number;image_current?:number|null;reviewed?:number;item_count?:number;references?:{id:string;name:string;ready:boolean;available:boolean}[]}
 type ToolStep={duration_ms?:number;step_index?:number;id:string;tool:string;state:string;detail:string;result?:unknown;args?:Record<string,unknown>}
@@ -69,7 +69,8 @@ export default function PersistentWork({id}:{id:string}){
  useEffect(()=>{const update=(e:Event)=>{const v=(e as CustomEvent<{kind:string;id:string;title:string}>).detail;if(v?.kind==='workspace'&&v.id===id)setWork(w=>w?{...w,title:v.title}:w)};window.addEventListener('wg-work-title-updated',update);return()=>window.removeEventListener('wg-work-title-updated',update)},[id])
  useEffect(()=>{const open=()=>setManualOpen(true);window.addEventListener('wg-work-material-open',open);return()=>window.removeEventListener('wg-work-material-open',open)},[])
  const [processing,setProcessing]=useState(false)
- const [pendingAttachments,setPendingAttachments]=useState<AttachmentItem[]>([]),[uploadPreview,setUploadPreview]=useState<AttachmentItem[]>([])
+ const [pendingAttachments,setPendingAttachments]=useState<AttachmentItem[]>([])
+ const preparedAttachments=useRef<{key:string;selectedId:string}|null>(null)
  const attachmentSerial=useRef(0)
  const hasPendingAttachments=pendingAttachments.length>0
  const canCompose=Boolean(command.trim()||hasPendingAttachments)
@@ -90,7 +91,7 @@ export default function PersistentWork({id}:{id:string}){
  useLayoutEffect(()=>{const el=scroll.current,body=thread.current;if(!el||!body)return;const follow=()=>{if(nearBottom.current){el.scrollTop=el.scrollHeight;setJump(false)}};follow();const observer=new ResizeObserver(follow);observer.observe(body);observer.observe(el);return()=>observer.disconnect()},[work?.id])
  function followLatest(){nearBottom.current=true;const el=scroll.current;if(el)el.scrollTop=el.scrollHeight;setJump(false)}
  useEffect(()=>{if(!adding)return;const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setAdding(false)};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close)},[adding])
- useWorkspaceGuard({busy,dirty:text!==baseline||!!command.trim(),message:'当前原文或工作要求尚未保存，确认离开？'})
+ useWorkspaceGuard({busy,dirty:text!==baseline||!!command.trim()||hasPendingAttachments,message:'当前原文或工作要求尚未保存，确认离开？'})
  async function act(fn:()=>Promise<void>){if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'操作失败')}finally{inFlight.current=false;setBusy(false)}}
  function range(m:Material){setAgentFocus('mixed');const n=m.next_unit,limit=m.file.media_type==='application/pdf'?10:m.file.media_type.includes('wordprocessingml')?10:1;setStart(n);setEnd(Math.min(m.total_units??10000,n+limit-1,...m.batches.filter(b=>b.start>n).map(b=>b.start-1)));setPage(n);setActive(undefined);setText('');setBaseline('')}
  async function choose(m:Material){if(text!==baseline&&!await confirmAction('当前原文修改尚未确认，切换后将丢失修改。'))return;setSelected(m.id);range(m);setManualOpen(true)}
@@ -118,31 +119,61 @@ export default function PersistentWork({id}:{id:string}){
    await process(result)
  }
  async function createBatch(){if(!activeMaterial)return;if(text!==baseline&&!await confirmAction('当前原文修改尚未确认，继续？'))return;await act(async()=>{const b=await api<Batch>(base(id)+'/materials/'+activeMaterial.id+'/batches',{method:'POST',body:JSON.stringify({start,end})});await process(b)})}
+ async function linkAttachments(items:AttachmentItem[]){
+   const ids:string[]=[]
+   for(const item of items){
+     if(item.id){ids.push(item.id);continue}
+     if(!item.file)throw Error('附件不可用：'+item.name)
+     const r=await fetch('/api/files?name='+encodeURIComponent(item.name),{method:'POST',body:item.file,credentials:'same-origin'})
+     if(!r.ok)throw Error(item.name+' 上传失败：'+r.status)
+     const fid=(await r.json()).id as string
+     ids.push(fid)
+     setPendingAttachments(prev=>prev.map(f=>f.key===item.key?{...f,id:fid}:f))
+   }
+   const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids,image_sequence:ids.length>1&&items.every(f=>f.media_type?.startsWith('image/')||/\.(png|jpe?g|webp|gif)$/i.test(f.name))})})
+   setWork(w)
+   const sequence=w.materials.find(m=>m.id===(w as Workspace & {sequence_material_id?:string}).sequence_material_id)
+   const next=sequence??w.materials.find(m=>m.file.id===ids[ids.length-1])
+   if(next&&text===baseline){setSelected(next.id);range(next)}
+   window.dispatchEvent(new Event('wg-recent-changed'))
+   return next?.id??selected
+ }
+ function stageAttachments(items:AttachmentItem[]){
+   const unique=items.filter(f=>!pendingAttachments.some(p=>p.key===f.key))
+   if(pendingAttachments.length+unique.length>20){setError('每次最多发送20份资料，请分次添加。');return}
+   setError('');setPendingAttachments(prev=>[...prev,...unique]);preparedAttachments.current=null
+ }
  async function add(files:FileList|null){
    if(!files?.length||inFlight.current)return
    const list=Array.from(files)
    if(list.length>20){setError('每次最多上传20份文件，请分次添加。');return}
    if(list.some(f=>f.size>200*1024*1024)){setError('单文件不能超过200 MB');return}
-   const previews=list.map(file=>({key:'work-upload-'+(++attachmentSerial.current),name:file.name,media_type:file.type,file}))
-   setUploadPreview(previews)
-   try{await act(async()=>{
-     const ids:string[]=[];let failure:unknown
-     try{for(const file of list){const r=await fetch('/api/files?name='+encodeURIComponent(file.name),{method:'POST',body:file,credentials:'same-origin'});if(!r.ok)throw Error(file.name+' 上传失败：'+r.status);ids.push((await r.json()).id)}}catch(e){failure=e}
-     if(ids.length){
-       const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids,image_sequence:ids.length>1&&list.slice(0,ids.length).every(file=>/\.(png|jpe?g|webp|gif)$/i.test(file.name))})})
-       setWork(w)
-       setPendingAttachments(prev=>[...prev,...previews.slice(0,ids.length)])
-       const sequence=w.materials.find(m=>m.id===(w as Workspace & {sequence_material_id?:string}).sequence_material_id)
-       const next=sequence??w.materials.find(m=>m.file.id===ids[ids.length-1])
-       if(next&&text===baseline){setSelected(next.id);range(next)}
-       if(!phone)setManualOpen(true)
-       window.dispatchEvent(new Event('wg-recent-changed'))
-     }
-     if(failure)throw failure
-   })}finally{setUploadPreview([])}
+   const items=list.map(file=>({key:'work-upload-'+(++attachmentSerial.current),name:file.name,media_type:file.type,file}))
+   if(manualOpen){await act(async()=>{await linkAttachments(items)});return}
+   stageAttachments(items)
  }
- async function attachLibrary(ids:string[]){await act(async()=>{const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids})});setWork(w);const attached=w.materials.filter(m=>ids.includes(m.file.id)&&!m.file.archived);setPendingAttachments(prev=>[...prev,...attached.map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))].filter((a,i,all)=>all.findIndex(b=>b.key===a.key)===i));if(!phone)setManualOpen(true);if(attached.length&&text===baseline){setSelected(attached[0].id);range(attached[0])}setPicker(false);setAdding(false)})}
- async function askAgent(){if(busy||!canCompose||agent?.state==='running'&&!agent.auto||!validModelChoice(catalog,model,effort))return;if(!agent?.auto&&['ready','confirmed'].includes(agent?.state??'')&&!await confirmAction('上一计划尚未执行，发送新要求后原计划将成为历史记录。继续？'))return;const instruction=command.trim()||('请读取本次新增资料（'+pendingAttachments.map(f=>f.name).join('、').slice(0,1600)+'），结合前文继续当前工作，不要重复处理已完成的内容。');nearBottom.current=true;setAgentError('');setPlans([]);setAdding(false);await act(async()=>{const r=await api<AgentRecord>(base(id)+'/agent',{method:'POST',body:JSON.stringify({instruction,model,effort,selected_id:selected||null,single_review:true})});setAgent(r);setCommand('');setPendingAttachments([]);if(text===baseline)setManualOpen(false)})}
+ async function attachLibrary(ids:string[],files:OriginalFile[]){
+   const items=files.filter(f=>ids.includes(f.id)).map(f=>({key:'library-'+f.id,id:f.id,name:f.name,media_type:f.media_type}))
+   if(manualOpen){await act(async()=>{await linkAttachments(items);setPicker(false);setAdding(false)});return}
+   stageAttachments(items);setPicker(false);setAdding(false)
+ }
+ function removePendingAttachment(key:string){if(busy)return;setPendingAttachments(prev=>prev.filter(f=>f.key!==key));preparedAttachments.current=null}
+ async function askAgent(){
+   if(busy||!canCompose||agent?.state==='running'&&!agent.auto||!validModelChoice(catalog,model,effort))return
+   if(!agent?.auto&&['ready','confirmed'].includes(agent?.state??'')&&!await confirmAction('上一计划尚未执行，发送新要求后原计划将成为历史记录。继续？'))return
+   const instruction=command.trim()||('请读取本次新增资料（'+pendingAttachments.map(f=>f.name).join('、').slice(0,1600)+'），结合前文继续当前工作，不要重复处理已完成的内容。')
+   nearBottom.current=true;setAgentError('');setPlans([]);setAdding(false)
+   await act(async()=>{
+     let selectedId=selected
+     if(pendingAttachments.length){
+       const key=pendingAttachments.map(f=>f.key).join('|')
+       if(preparedAttachments.current?.key===key)selectedId=preparedAttachments.current.selectedId
+       else{selectedId=await linkAttachments(pendingAttachments);preparedAttachments.current={key,selectedId}}
+     }
+     const r=await api<AgentRecord>(base(id)+'/agent',{method:'POST',body:JSON.stringify({instruction,model,effort,selected_id:selectedId||null,single_review:true})})
+     setAgent(r);setCommand('');setPendingAttachments([]);preparedAttachments.current=null;if(text===baseline)setManualOpen(false)
+   })
+ }
  async function retryAgent(){if(!agent)return;await act(async()=>{setAgent(await api<AgentRecord>(base(id)+'/agent/retry',{method:'POST',body:JSON.stringify({plan_id:agent.id})}))})}
  async function cancelAgent(){if(!agent)return;await act(async()=>{setAgent(await api<AgentRecord>(base(id)+'/agent/cancel',{method:'POST',body:JSON.stringify({plan_id:agent.id})}))})}
  async function executeAgent(){if(!agent||!agent.plan)return;if(text!==baseline&&!await confirmAction('当前原文修改尚未确认，切换会丢失修改。继续？'))return;await act(async()=>{
@@ -177,12 +208,12 @@ export default function PersistentWork({id}:{id:string}){
  {plans.length>0&&<section className="original-picker"><strong>识别计划 · 请确认资料与范围</strong>{plans.map(p=><div key={p.file_id} className="original-row"><div><MathText compact content={p.file_name}/><small>第 {p.start}–{p.end} 页 · 已核对 {p.verified_units}/{p.total_units??'未知'}</small><small>{p.note}</small></div><button disabled={busy||p.blocked} onClick={()=>void usePlan(p)}>{p.batch_id?'打开已有批次':'使用此范围'}</button></div>)}{planMore&&<small>候选过多，仅显示前20份，请提供更具体的名称。</small>}</section>}
 
  {error&&<p className="inline-error" role="alert">{error}</p>}
- {picker&&<AttachmentDialog title="资料库" onClose={()=>setPicker(false)}><OriginalPicker disabled={busy} onCancel={()=>setPicker(false)} onChoose={ids=>void attachLibrary(ids)}/></AttachmentDialog>}{resourcePicker&&<ResourceAttachmentPicker kind={resourcePicker} onClose={()=>setResourcePicker(undefined)} onChoose={refs=>{setCommand(v=>[v,'引用'+(resourcePicker==='question'?'题目':'知识单元')+'（请按编号查询）：'+refs.map(r=>r.code+' '+r.title).join('；')].filter(Boolean).join('\n'));setResourcePicker(undefined)}}/>}
+ {picker&&<AttachmentDialog title="资料库" onClose={()=>setPicker(false)}><OriginalPicker disabled={busy} onCancel={()=>setPicker(false)} onChoose={(ids,files)=>void attachLibrary(ids,files)}/></AttachmentDialog>}{resourcePicker&&<ResourceAttachmentPicker kind={resourcePicker} onClose={()=>setResourcePicker(undefined)} onChoose={refs=>{setCommand(v=>[v,'引用'+(resourcePicker==='question'?'题目':'知识单元')+'（请按编号查询）：'+refs.map(r=>r.code+' '+r.title).join('；')].filter(Boolean).join('\n'));setResourcePicker(undefined)}}/>}
  </div></div>
  {jump&&<button type="button" className="agent-jump" onClick={followLatest}>回到最新消息</button>}
  <form className="agent-composer" onSubmit={e=>{e.preventDefault();void askAgent()}}>
-   {(pendingAttachments.length>0||uploadPreview.length>0)&&<div className="work-pending-attachments"><AttachmentStrip items={[...pendingAttachments,...uploadPreview.filter(f=>!pendingAttachments.some(p=>p.key===f.key))]}/>{uploadPreview.length>0&&<small role="status">正在上传新增资料…</small>}</div>}
-   {!pendingAttachments.length&&!uploadPreview.length&&(phone?(!agent&&work.materials.some(m=>!m.file.archived))&&<details className="phone-material-summary"><summary><Icon name="files" size={17}/><span>已关联 {work.materials.filter(m=>!m.file.archived).length} 份资料</span><Icon name="chevron" size={15}/></summary><AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/></details>:<AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/>)}
+   {hasPendingAttachments&&<div className="work-pending-attachments"><AttachmentStrip items={pendingAttachments} onRemove={removePendingAttachment} disabled={busy}/>{busy&&<small role="status">正在提交资料…</small>}</div>}
+   {!hasPendingAttachments&&(phone?(!agent&&work.materials.some(m=>!m.file.archived))&&<details className="phone-material-summary"><summary><Icon name="files" size={17}/><span>已关联 {work.materials.filter(m=>!m.file.archived).length} 份资料</span><Icon name="chevron" size={15}/></summary><AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/></details>:<AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/>)}
   <textarea ref={composer} aria-label="继续识别指令" maxLength={2000} rows={phone?1:2} placeholder={agent?.state==='running'&&agent.auto?'追加要求，调整后续步骤…':'告诉 AI 要做什么…'} value={command} onChange={e=>{setCommand(e.target.value);setPlans([]);setPlanMore(false)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();if(!busy&&(agent?.state!=='running'||agent.auto)&&canCompose&&validModelChoice(catalog,model,effort))void askAgent()}}}/>
   <div className="chat-compose-tools compact-tools agent-composer-tools"><input ref={upload} aria-label="选择上传资料" type="file" multiple hidden accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.tex,.md,.csv" onChange={e=>{void add(e.target.files);e.target.value=''}}/><button ref={plus} type="button" className="composer-plus" aria-label="添加资料" disabled={busy} aria-expanded={adding} onClick={()=>setAdding(v=>!v)}><Icon name="plus" size={23}/></button>
   {adding&&<AttachmentMenu anchor={plus.current} onClose={()=>setAdding(false)} onFiles={list=>void add(list)} onLibrary={()=>{setPicker(true);nearBottom.current=true}} onQuestions={()=>setResourcePicker("question")} onKnowledge={()=>setResourcePicker("knowledge")} disabled={busy}/>}
