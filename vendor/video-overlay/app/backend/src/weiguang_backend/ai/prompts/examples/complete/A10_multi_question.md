@@ -1,4 +1,4 @@
-### 示例五：两小问跨幕衔接（`fit_stem` 居中避让 + 全部小问保留 + 小问切换保留结论）
+### 示例五：两小问跨幕衔接（完整题干保留，按真实依赖切换）
 
 ```python title=scene_05
 from manim import *
@@ -23,7 +23,7 @@ class MeanValueScene01(AuthoredScene):
             "mv_01",
             "这道题结合积分不等式和罗尔定理，先完整读题。",
             "",
-            tts_text="同学们，证明大题往往第一问就是第二问的铺垫，今天来看一道积分与中值定理结合的证明题。",
+            tts_text="这道题结合积分不等式和罗尔定理，先完整读题。",
         )
         self.play(FadeIn(full_stem), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.45)))
         self.end_cue("mv_01")
@@ -102,7 +102,7 @@ class MeanValueScene02(AuthoredScene):
 
         s1 = MathTex(r"F(1)=0,\quad F(-1)=-\int_{-1}^{1}f(t)\,\mathrm{d}t=0,\quad F(0)=a-\int_{0}^{1}f(t)\,\mathrm{d}t=0", color=INK_BLACK, font_size=30)
         warn_r = board_note(
-            [("t", "易错提醒："), ("m", r"f"), ("t", " 可导保证 "), ("m", r"F"), ("t", " 在 "), ("m", r"[-1,1]"), ("t", " 二阶可导；本法只需找到 "), ("m", r"3"), ("t", " 个函数值相等的点。")],
+            [("t", "易错提醒："), ("m", r"f"), ("t", " 可导保证 "), ("m", r"F"), ("t", " 在闭区间连续、开区间二阶可导；本法只需找到 "), ("m", r"3"), ("t", " 个函数值相等的点。")],
             color="#B91C1C",
             font_size=22,
         )
@@ -149,7 +149,7 @@ class MeanValueScene02(AuthoredScene):
             "本题用三个函数值相等的点，先在相邻区间各用一次罗尔定理，再对一阶导数使用罗尔定理；每次都要检查定理条件。",
             "",
             pause_before_seconds=0.50,
-            tts_text="最后总结：二阶导数中值命题通常靠找 3 个函数零点连用两次罗尔；如果是带加减组合的二阶导数，思路一样，先配出可导原函数再找零点。",
+            tts_text="本题用三个函数值相等的点，先在相邻区间各用一次罗尔定理，再对一阶导数使用罗尔定理；每次都要检查定理条件。",
         )
         self.play(FadeOut(proof2), run_time=min(0.28, max(0.05, self.cue_time_left() * 0.15)))
         self.play(FadeIn(summary), run_time=min(0.72, max(0.1, self.cue_time_left() * 0.45)))
