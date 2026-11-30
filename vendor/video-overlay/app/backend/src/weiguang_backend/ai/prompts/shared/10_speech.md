@@ -1,6 +1,6 @@
 # 教师口播与数学读音
 ## 08.1 教师自然口播与数学表达
-真实教师口语，专业自然、清晰、有情感；口播解释方法、依据及当前操作，不念板书代替解释。遵循公共教学规则，自然衔接，不机械播报阶段、固定套话、机器解析腔、界面旁白或由答案可知；禁用前因子、后因子、无界因子、偏离一的量等生造术语。不以显然、易得代替必要依据。按需设问、强调、简短回指。
+真实教师口语，专业、准确、自然、清晰；口播解释方法、依据及当前操作，不念板书代替解释。遵循公共教学规则，自然衔接，不机械播报阶段、固定套话、机器解析腔、界面旁白或由答案可知；禁用前因子、后因子、无界因子、偏离一的量等生造术语。不以显然、易得代替必要依据。按需设问、强调、简短回指，不刻意控制情绪、重音或互动。
 ## 08.2 数学公式朗读规范
 完整读题，关键关系准确表达条件、量词、符号、负号、运算范围及顺序；重复公式按需回指，不念源码。spoken_text 使用中文及标准行内记号，不含反斜杠或美元符号；数学符号及易误读词必须显式 tts_text，只转换实际读音，不加删改教学内容。纯读音微调只改 tts_text；发音替代词不进入板书和字幕。
 读音约定（TTS候选，须实际听辨）：sin/cos/tan→sine/cosine/tangent，cot/sec/csc→cotangent/secant/cosecant，arcsin/arccos/arctan→arc sine/arc cosine/arc tangent；π→pie（派），ln→lawn（spoken_text保留ln，不念自然对数），lg→log，不念常用对数。希腊字母按英文名称 alpha、beta、gamma、delta、epsilon、zeta、eta、theta、iota、kappa、lambda、mu、nu、xi、omicron、pie、rho、sigma、tau、upsilon、phi、chi、psi、omega；φ/ϕ→phi（/faɪ/），χ→chi（/kaɪ/），ξ→xi，ψ→psi，η→eta。音标不进入 tts_text；区分字母大小写、O与零、l与一，按语境处理多音字，率参数、概率、斜率中的率读 lǜ。
