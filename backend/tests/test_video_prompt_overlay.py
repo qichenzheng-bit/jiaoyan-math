@@ -165,3 +165,22 @@ def test_research06_2_route_combination_preserves_main_goal():
     assert "公共边界面积为零" in sample
     assert "Jacobian 绝对值为 1" in sample
     assert "=1/6" in sample
+
+
+def test_research06_3_reasoning_dependencies_and_subgoals():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "数学推理依赖与子目标规划" in shared
+        assert "不强制逆向分析" in shared
+        assert "简单题直接联系条件与目标" in shared
+        assert "逆向探索中的待证结论不得当作已知依据" in shared
+        assert "不跨分支误用局部结论" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "矩阵高次幂", "特征值 矩阵 对角化", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "数学推理依赖与子目标规划" in rules[key]
+            assert "推理依赖与中间结论的合法调用" in rules[key]
+    sample = bundle.entry("examples/teaching/B08_matrix.md")
+    assert "矩阵高次幂" in sample
+    assert "AP=P" in sample
+    assert "3^n+1&3^n-1" in sample
