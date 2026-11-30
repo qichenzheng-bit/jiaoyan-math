@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import time
+import hashlib
 from pathlib import Path
 
 from .scene_codegen import (
@@ -30,9 +31,11 @@ from .scene_model_call import invoke_scene_model
 from .scene_repair_support import (
     MAX_ROUNDS, RepairReport, _current_sources, _failed_scenes,
     _merge, _repair_prompt, _signature, _write_report,
+    save_repair_draft, merge_static_repair,
 )
 from .source_assets import LessonSource
 from .prompt_bundle import repair_system
+from .cue_normalization import normalize_cue_blocks
 
 
 class SceneRepairFailed(RuntimeError):
@@ -61,7 +64,10 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
     folder.mkdir(parents=True, exist_ok=True)
     report = RepairReport()
     previous: dict[str, str] = {}
-    seen: set[str] = set()
+    seen: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
+    def state_signature():
+        return (_signature(last_errors), tuple((name, hashlib.sha256(code.encode()).hexdigest()) for name, code in previous.items()))
+    feedback = ''
     last_errors: list[str] = []
     last_validations = {}
 
@@ -100,8 +106,8 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
                 previous = drafts
                 if log:
                     first_line = str(exc.errors[0]).splitlines()[0]
-                    log("校验", f"第 1 轮失败：{first_line[:120]}")
-            signature = _signature(last_errors)
+                    log("校验", f"第 1 轮失败：{first_line[:500]}")
+            signature = state_signature()
             if signature in seen:
                 _write_report(folder, report, ok=False, errors=last_errors)
                 raise SceneRepairFailed(
@@ -117,7 +123,7 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
         if log:
             log("修复", f"AI 正在修复代码（第 {round_index} 轮）")
         try:
-            user = _repair_prompt(source, last_errors, previous, fps=fps,
+            user = _repair_prompt(source, last_errors + ([feedback] if feedback else []), previous, fps=fps,
                                   watermark_style=watermark_style)
             response = invoke_scene_model(
                 client,
@@ -135,13 +141,20 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
         _log_round_tokens(log, round_index, tokens)
 
         blocks = extract_blocks(text)
-        merged = _merge(previous, blocks)
-        if not merged:
+        try:
+            merged = merge_static_repair(previous, blocks, last_errors)
+        except ValueError as exc:
+            feedback = str(exc)
             report.add(Attempt(round=round_index, ok=False, seconds=seconds,
-                               chars=len(text), tokens=tokens,
-                               errors=["SCENE_REPAIR_NO_CODE"]))
-            last_errors = ["SCENE_REPAIR_NO_CODE: 模型没有返回代码块"]
+                               chars=len(text), tokens=tokens, errors=[feedback]))
+            if log:
+                log("校验", f"第 {round_index} 轮失败：{feedback}")
             continue
+        merged = normalize_cue_blocks(merged, log=log)
+        # Persist the actual candidate before validation. A failing candidate is
+        # still the basis of the following targeted repair, never the first draft.
+        save_repair_draft(folder, merged)
+        feedback = ""
 
         try:
             generated = write_scenes(
@@ -152,11 +165,11 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
                                chars=len(text), tokens=tokens, errors=exc.errors))
             last_errors = exc.errors
             last_validations = exc.validations
-            previous = _current_sources(folder) or previous
+            previous = dict(merged)
             if log:
                 first_line = str(exc.errors[0]).splitlines()[0]
-                log("校验", f"第 {round_index} 轮失败：{first_line[:120]}")
-            signature = _signature(last_errors)
+                log("校验", f"第 {round_index} 轮失败：{first_line[:500]}")
+            signature = state_signature()
             if signature in seen:
                 _write_report(folder, report, ok=False, errors=last_errors)
                 raise SceneRepairFailed(
