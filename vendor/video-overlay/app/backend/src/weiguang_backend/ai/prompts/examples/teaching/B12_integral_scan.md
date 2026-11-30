@@ -18,3 +18,9 @@ tracker=ValueTracker(0.3); sweep=always_redraw(lambda:Line(axes.c2p(tracker.get_
 =\int_0^{1/2}(1-2y)^2\,\mathrm dy
 =[y-2y^2+\frac43y^3]_0^{1/2}=1/6\)。
 重点讲区域划分、对称性条件及积分次序，基础积分简明处理。总结三种方法的配合，不重复全部公式。路径转换不意味着切幕，不另开知识点课程。
+
+## 06.8 图像参与换序推导
+教学参考（非独立可执行场景，未成片验证）。设 \(f\) 在区域 \(D\) 上满足相应可积及换序条件（例如连续），交换 \(I=\int_0^1\mathrm dx\int_{x^2}^x f(x,y)\,\mathrm dy\) 的积分次序。
+读题后先说明：换序不改变积分区域，须重新确定内外层变量的范围。由原积分限写 \(D=\{(x,y):0\le x\le1,\ x^2\le y\le x\}\)，在同一坐标系依次画出 \(y=x^2,y=x\)，解 \(x^2=x\) 得交点 \((0,0),(1,1)\)，再标记区域。
+核心知识：换序时保持同一积分区域，在适用的可积及换序条件下重新表示区域。固定 \(y\in[0,1]\)，作水平扫描线，左端由 \(y=x\) 得 \(x=y\)，右端由 \(y=x^2\) 结合 \(x\ge0\) 得 \(x=\sqrt y\)。扫描线端点随 \(y\) 同步变化。Manim 局部参考（axes 已定义）：tracker=ValueTracker(0.3); sweep=always_redraw(lambda:Line(axes.c2p(tracker.get_value(),tracker.get_value()),axes.c2p(tracker.get_value()**0.5,tracker.get_value()),color="#B91C1C"))；扫描保持在有效区间，端点重合时按需隐去退化线段。
+将图像关系转化为 \(D=\{(x,y):0\le y\le1,\ y\le x\le\sqrt y\}\)，故 \(I=\int_0^1\mathrm dy\int_y^{\sqrt y} f(x,y)\,\mathrm dx\)。不能只交换微分符号；重点讲边界与变量范围，不强制独立幕，不把图像当作换序定理的证明。

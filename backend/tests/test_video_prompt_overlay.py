@@ -271,3 +271,24 @@ def test_research06_7_subquestion_guidance_knowledge_and_inheritance():
     assert "第一问引导" in sample and "第二问引导" in sample and "第三问引导" in sample
     assert "本问没有新核心知识" in sample
     assert "新核心方法" in sample
+
+
+def test_research06_8_visual_teaching_purpose_and_mathematical_use():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "数形结合与图像教学用途" in shared
+        assert "代数推导已足够清楚时不强行画图" in shared
+        assert "探索性观察可先出现" in shared
+        assert "转化为规范数学表达式" in shared
+        assert "图像不代替必要的公式、推导与严格证明" in shared
+        assert "不以特殊图形、有限采样或低维示意证明一般结论" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "二重积分换序", "积分区域 图像", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "数形结合与图像教学用途" in rules[key]
+    scan = bundle.entry("examples/teaching/B12_integral_scan.md")
+    assert "满足相应可积及换序条件" in scan
+    assert r"y\le x\le\sqrt y" in scan
+    plot = bundle.entry("examples/teaching/B10_plot.md")
+    assert "有限的左右导数均存在且相等" in plot
+    assert "不强行画对数曲线" in plot
