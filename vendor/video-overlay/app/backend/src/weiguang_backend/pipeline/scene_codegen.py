@@ -25,6 +25,7 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "ai" / "prompts"
 PROMPT_FILE = PROMPTS_DIR / "manim_teacher.md"
 from . import prompt_bundle
 from .cue_normalization import normalize_cue_blocks
+from .scene_repair_support import save_repair_draft
 SHARED_PROMPT_FILES = tuple(prompt_bundle.SHARED)
 
 
@@ -95,6 +96,7 @@ def generate_scene_sources(*, source: LessonSource, client, output_dir: Path,
 
     blocks = extract_blocks(text)
     if not blocks:
+        save_repair_draft(Path(output_dir), [])
         raise SceneCodeRejected(
             [f"[output] SCENE_CODE_NOT_FOUND: 模型没有返回可识别的 Python 代码块"
              f"（收到 {len(text)} 字符）"], {})
@@ -103,10 +105,7 @@ def generate_scene_sources(*, source: LessonSource, client, output_dir: Path,
 
     blocks = normalize_cue_blocks(blocks, log=log)
     # 先存草稿：校验没过时，修复轮次仍能看到原代码，而不是从零重写。
-    draft = Path(output_dir) / "draft"
-    draft.mkdir(parents=True, exist_ok=True)
-    for name, (_title, code) in zip(scene_file_names(blocks), blocks):
-        (draft / f"{name}.py").write_text(code.rstrip() + "\n", encoding="utf-8")
+    save_repair_draft(Path(output_dir), blocks)
 
     generated = write_scenes(
         blocks, folder, question=source.problem,
