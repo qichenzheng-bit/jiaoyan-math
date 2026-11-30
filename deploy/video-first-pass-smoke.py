@@ -185,11 +185,77 @@ def case(item):
         print(json.dumps(result,ensure_ascii=False),flush=True)
     return result
 
+
+def cleanup_test_lessons():
+    """Delete only the two fixed synthetic test fixtures, retaining Qoder ledger.
+
+    The owner explicitly requested this cleanup. Refuse ambiguous matches,
+    active jobs, approved works and any lesson mapped to the production bank.
+    """
+    targets=[]
+    if api("GET","/jiaoyan/maintenance-state").get("active_jobs")!=0:
+        raise RuntimeError("ENGINE_BUSY_CLEANUP_DEFERRED")
+    for label,problem,solution,answer in CASES:
+        title="[渲染验收测试] "+label
+        query={"q":title,"include_deleted":"true","limit":200}
+        all_rows=api("GET","/lessons?"+urlencode(query))
+        query["include_deleted"]="false"
+        live_rows=api("GET","/lessons?"+urlencode(query))
+        if not isinstance(all_rows,list) or not isinstance(live_rows,list):
+            raise RuntimeError("INVALID_LESSON_LIST")
+        exact=[r for r in all_rows if r.get("title")==title]
+        if len(exact)>1:
+            raise RuntimeError("AMBIGUOUS_TEST_LESSON")
+        if not exact:
+            print("TEST_CLEANUP_NOT_PRESENT "+label,flush=True)
+            continue
+        row=exact[0]
+        lid=ident(row.get("id"))
+        expected={"problem":problem,"reference_solution":solution,"answer":answer}
+        if any(str(row.get(k) or "").strip()!=v.strip() for k,v in expected.items()):
+            raise RuntimeError("TEST_FIXTURE_CONTENT_MISMATCH")
+        if row.get("project_id") or row.get("video_review_status")=="approved" or row.get("in_videos"):
+            raise RuntimeError("TEST_FIXTURE_LINKED_OR_APPROVED")
+        # Check the application mapping as well as the original engine's project.
+        # lid passed strict 32 lowercase hex validation above.
+        linked=subprocess.check_output(["psql","-X","-d","jiaoyan","-tAc",
+            "SELECT count(*) FROM video_projects WHERE engine_id = '"+lid+"'"],
+            stderr=subprocess.DEVNULL,timeout=15,text=True).strip()
+        if linked!="0":
+            raise RuntimeError("TEST_FIXTURE_LINKED_TO_USER_PROJECT")
+        if any(j.get("status") not in TERMINAL for j in jobs_for(lid)):
+            raise RuntimeError("TEST_FIXTURE_HAS_ACTIVE_JOB")
+        targets.append((label,lid,any(r.get("id")==lid for r in live_rows)))
+    # Validate all candidates before mutating either one.
+    for label,lid,live in targets:
+        if live:
+            result=api("DELETE","/lessons/"+lid)
+            if result.get("deleted")!=[lid]:
+                raise RuntimeError("TEST_FIXTURE_DELETE_NOT_CONFIRMED")
+        # Upstream purge with empty ids clears ALL trash. Always send one
+        # previously validated, nonempty ID; never call the bulk default.
+        result=api("POST","/trash/purge",{"ids":[lid]})
+        if result.get("purged")!=[lid]:
+            raise RuntimeError("TEST_FIXTURE_PURGE_NOT_CONFIRMED")
+        print("TEST_CLEANUP_PURGED "+label,flush=True)
+    # Verify neither synthetic fixture remains in active or deleted lessons.
+    for label,_,_,_ in CASES:
+        title="[渲染验收测试] "+label
+        rows=api("GET","/lessons?"+urlencode({"q":title,"include_deleted":"true","limit":200}))
+        if not isinstance(rows,list) or any(r.get("title")==title for r in rows):
+            raise RuntimeError("TEST_FIXTURE_STILL_PRESENT")
+    print("TEST_CLEANUP_COMPLETE "+json.dumps({"purged":len(targets),"remaining":0,"credit_ledger_preserved":True}),flush=True)
+
 def main():
     import argparse
     parser=argparse.ArgumentParser()
-    parser.add_argument("--confirm-two-paid-tests",action="store_true")
+    group=parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--confirm-two-paid-tests",action="store_true")
+    group.add_argument("--cleanup-only",action="store_true")
     args=parser.parse_args()
+    if args.cleanup_only:
+        cleanup_test_lessons()
+        return
     if not args.confirm_two_paid_tests:
         raise SystemExit("Explicit two-test approval required")
     groups=api("GET","/ai/groups").get("groups",{})

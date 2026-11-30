@@ -381,6 +381,26 @@ jobs:
           set +a
           python3 "$base/current/deploy/video-first-pass-smoke.py" --confirm-two-paid-tests
 
+  video-test-cleanup:
+    # Explicitly requested cleanup of the two synthetic smoke fixtures only.
+    needs: [deploy]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[video-smoke-cleanup]') && needs.deploy.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    concurrency:
+      group: jiaoyan-production
+      cancel-in-progress: false
+    steps:
+      - name: Verify and purge only the two synthetic test lessons
+        run: |
+          set -euo pipefail
+          base="$HOME/jiaoyan-app"
+          test "$(cat "$base/deployed-sha")" = "$GITHUB_SHA"
+          set -a
+          source "$base/config/app.env"
+          set +a
+          python3 "$base/current/deploy/video-first-pass-smoke.py" --cleanup-only
+
   report:
     # A separate hosted job publishes readable commit statuses for main deployments.
     needs: [plan, deployment-syntax, backend, frontend, browser, deploy]
