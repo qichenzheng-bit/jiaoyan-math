@@ -147,3 +147,21 @@ def test_research06_1_math_task_route_is_shared_and_source_bound():
         assert "不因路径选择改变含证明与无证明课程的范围" in bundle.knowledge_rules(typ)
     example = bundle.entry("examples/teaching/B03_guidance.md")
     assert "若推荐泰勒" in example and "若推荐洛必达" in example
+
+
+def test_research06_2_route_combination_preserves_main_goal():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "教学路径组合与自适应组织" in shared
+        assert "简单题不刻意拆分" in shared
+        assert "不把每次路径切换都变成独立思维引导" in shared
+        assert "各局部任务的结论必须按数学依据回归主线" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "二重积分", "积分区域 对称性", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "教学路径组合与自适应组织" in rules[key]
+            assert "主线与局部任务衔接" in rules[key]
+    sample = bundle.entry("examples/teaching/B12_integral_scan.md")
+    assert "公共边界面积为零" in sample
+    assert "Jacobian 绝对值为 1" in sample
+    assert "=1/6" in sample
