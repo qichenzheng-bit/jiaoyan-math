@@ -130,3 +130,20 @@ def test_research05_adaptive_guidance_and_multi_knowledge():
     aligned = bundle.entry("examples/teaching/B05_aligned.md")
     assert "三项有限极限均已证存在" in aligned
     assert "综合积分" in aligned
+
+
+def test_research06_1_math_task_route_is_shared_and_source_bound():
+    for business in ("question", "knowledge"):
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "极限", "泰勒", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            prompt = rules[key]
+            assert "数学任务识别与教学路径选择" in prompt
+            assert "不强制唯一归类" in prompt
+            assert "不因教学模板、动画形式或示例匹配而擅自更换核心解法" in prompt
+            assert "所有例题必须在完整读题之后、正式计算或证明之前进行思维引导" in prompt
+    assert "题库单选、多选、综合题是管理分类" in bundle.shared_specs("question")
+    for typ in ("with_proof", "without_proof"):
+        assert "不因路径选择改变含证明与无证明课程的范围" in bundle.knowledge_rules(typ)
+    example = bundle.entry("examples/teaching/B03_guidance.md")
+    assert "若推荐泰勒" in example and "若推荐洛必达" in example
