@@ -104,3 +104,29 @@ def test_research05_knowledge_error_rules_and_approved_examples():
         assert "首次实际应用完成" in rules["editor_system"]
     assert "二阶项" in bundle.entry("examples/complete/A01_limit.md")
     assert "A02_constant" in bundle.entry("examples/complete/A02_integral.md")
+
+
+def test_research05_adaptive_guidance_and_multi_knowledge():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "所有例题必须在完整读题之后、正式计算或证明之前进行思维引导" in shared
+        assert "简单题一句话" in shared
+        assert "为什么这样做、如何想到以及具体构造依据" in shared
+        assert "主线连等与分项推导" in shared
+        assert "不能在未证存在时" in shared
+        assert "不强制用于所有题" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "极限", "泰勒", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "必需的解题前引导" in rules[key]
+            assert "主线连等与分项推导" in rules[key]
+    assert "递进、并列、主辅、交叉调用和条件分支" in bundle.shared_specs("question")
+    for typ in ("with_proof", "without_proof"):
+        scope = bundle.knowledge_rules(typ)
+        assert "每道关联或自拟例题均须" in scope
+        assert "必要思维引导" not in scope
+    guidance = bundle.entry("examples/teaching/B03_guidance.md")
+    assert "简单极限" in guidance and "复杂极限" in guidance
+    aligned = bundle.entry("examples/teaching/B05_aligned.md")
+    assert "三项有限极限均已证存在" in aligned
+    assert "综合积分" in aligned
