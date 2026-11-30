@@ -438,7 +438,7 @@ def test_cue_parameter_normalization_preserves_math_and_other_source():
     spec = importlib.util.spec_from_file_location("cue_normalization", OVERLAY / "pipeline/cue_normalization.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    original = '''class Example(AuthoredScene):
+    original = r'''class Example(AuthoredScene):
     def construct(self):
         self.start_cue("s1_read", "现在看题。", "", caption_math="", tts_text="", caption_text="")
         self.end_cue("s1_read")
