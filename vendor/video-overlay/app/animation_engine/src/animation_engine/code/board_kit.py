@@ -350,28 +350,60 @@ def centered_derivation(
     anchors=None,
     line_buff: float = 0.40,
 ) -> VGroup:
-    """Pre-position independent rows; align optional equality anchors and center the block.
+    """Fit a short independent derivation block before any row is displayed.
 
-    Does not add objects to the scene or shrink fonts/gaps. Call before Write.
+    Measure real bounding boxes. Prefer requested spacing and full size;
+    allow bounded common scaling, then a small gap adjustment within the
+    teaching minimum. Never overlap rows, hide content or silently paginate.
     """
     rows = list(rows)
     if not rows:
         raise EngineError("LAYOUT_EMPTY_DERIVATION")
-    if anchors is not None:
-        anchors = list(anchors)
-        if len(anchors) != len(rows):
-            raise EngineError("LAYOUT_DERIVATION_ANCHOR_COUNT")
-        if any(anchor is not None and not any(anchor is m for m in row.get_family())
-               for row, anchor in zip(rows, anchors)):
-            raise EngineError("LAYOUT_DERIVATION_ANCHOR_NOT_IN_ROW")
-    gap = max(0.32, float(line_buff))
+    anchors = list(anchors) if anchors is not None else [None] * len(rows)
+    if len(anchors) != len(rows):
+        raise EngineError("LAYOUT_DERIVATION_ANCHOR_COUNT")
+    if any(anchor is not None and not any(anchor is m for m in row.get_family())
+           for row, anchor in zip(rows, anchors)):
+        raise EngineError("LAYOUT_DERIVATION_ANCHOR_NOT_IN_ROW")
     if top_y <= bottom_y or right_x <= left_x:
         raise EngineError("LAYOUT_DERIVATION_INVALID_REGION")
-    if sum(row.height for row in rows) + gap * (len(rows) - 1) > top_y - bottom_y + 1e-8:
-        raise EngineError("LAYOUT_DERIVATION_TOO_TALL: 请换行、擦除或切幕，不压缩行距")
-    # Align at a shared origin before centering the actual union of all rows.
-    # Unanchored rows align to the left edge of the anchored block.
-    if anchors is not None and any(anchor is not None for anchor in anchors):
+    gap = max(0.32, float(line_buff))
+    # Preserve the taller formula spacing whenever the caller requests it.
+    gap_floor = 0.40 if gap >= 0.40 else 0.32
+    count = len(rows) - 1
+    heights = sum(float(row.height) for row in rows)
+    available_h = float(top_y - bottom_y)
+    available_w = float(right_x - left_x)
+    # Width of the actual aligned union, measured without moving any row.
+    anchored = [float(row.get_left()[0] - anchor.get_center()[0])
+                for row, anchor in zip(rows, anchors) if anchor is not None]
+    edge = min(anchored) if anchored else 0.0
+    lefts = [float(row.get_left()[0] - anchor.get_center()[0])
+             if anchor is not None else edge for row, anchor in zip(rows, anchors)]
+    width = max(l + float(row.width) for l, row in zip(lefts, rows)) - min(lefts)
+    floor = max(_layout_floor(member, MIN_READABLE_SCALE)
+                for row in rows for member in row.get_family())
+    width_scale = min(1.0, available_w / max(width, 1e-8))
+    if width_scale + 1e-8 < floor:
+        raise EngineError("LAYOUT_DERIVATION_TOO_WIDE: 请语义换行或分段，不压缩至不可读")
+    # Prefer the requested spacing. If necessary use the smallest permitted
+    # gap reduction, not a global squeeze of both glyphs and spacing.
+    scale = min(width_scale, (available_h - gap * count) / max(heights, 1e-8))
+    if scale + 1e-8 < floor:
+        if count:
+            gap = min(gap, max(gap_floor, (available_h - floor * heights) / count))
+        scale = min(width_scale, (available_h - gap * count) / max(heights, 1e-8))
+    if scale + 1e-8 < floor:
+        raise EngineError("LAYOUT_DERIVATION_TOO_TALL: 当前短块仍超高，需分成独立板书段")
+    scale = min(1.0, max(floor, scale))
+    # Scale each row exactly once; keep equality anchors and real net gaps.
+    for row in rows:
+        family = list(row.get_family())
+        if scale < 1.0:
+            row.scale(scale)
+            for member in family:
+                member._wg_layout_scale = float(getattr(member, "_wg_layout_scale", 1.0)) * scale
+    if anchored:
         for row, anchor in zip(rows, anchors):
             if anchor is not None:
                 row.shift(LEFT * float(anchor.get_center()[0]))
@@ -388,9 +420,9 @@ def centered_derivation(
         row.shift(UP * (y - float(row.get_top()[1])))
         y = float(row.get_bottom()[1]) - gap
     group = VGroup(*rows)
-    if group.width > right_x - left_x + 1e-8:
-        raise EngineError("LAYOUT_DERIVATION_TOO_WIDE: 请调整语义换行或切幕")
     group.set_x((float(left_x) + float(right_x)) / 2.0)
+    # Track the cumulative scale at the group boundary as well.
+    group._wg_layout_scale = min(float(getattr(row, "_wg_layout_scale", 1.0)) for row in rows)
     return group
 
 

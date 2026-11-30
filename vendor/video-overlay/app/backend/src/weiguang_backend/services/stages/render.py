@@ -17,7 +17,7 @@ from animation_engine.render.code_scene_render import render_code_lesson
 from animation_engine.errors import EngineError
 from ...ai.model_hub import task_client, pinned_client
 from ...pipeline.runtime_render_repair import (
-    repair_rendered_lesson, repairable_render_error,
+    repair_rendered_lesson, repairable_render_error, public_render_diagnostic, _diagnostic,
 )
 from ...pipeline.source_assets import (
     SourceInputError, lesson_question_meta, prepare_lesson_source,
@@ -135,6 +135,14 @@ def run(ctx, state) -> None:
         except EngineError as exc:
             if not repairable_render_error(exc):
                 raise
+            # Share one automatic AI repair budget across generation and rendering.
+            # An already repaired generation must not start another paid repair.
+            generation_attempts = source_contract.meta.get("attempts") or []
+            if isinstance(generation_attempts, list) and len(generation_attempts) >= 2:
+                detail = _diagnostic(source_folder, exc)
+                logging.getLogger(__name__).error("Render repair budget exhausted: %s", detail)
+                reporter.log("渲染异常", "自动修复额度已用完：" + public_render_diagnostic(detail))
+                raise RuntimeError("RUNTIME_REPAIR_BUDGET_EXHAUSTED: " + public_render_diagnostic(detail)) from exc
             # 静态 AST/契约通过不意味着 Manim 在沙箱里能够执行；
             # 只对真实场景代码报错自动修复，绝不拿 TTS/网络故障让 AI 改数学。
             with SessionLocal() as repair_db:

@@ -553,3 +553,38 @@ def test_public_render_diagnostic_has_actual_location_but_no_private_data():
     msg=ns["public_render_diagnostic"]('SCENE_RENDER_FAILED: scene_02\n  File "/private/secret/scene_02.py", line 86\nEngineError: LAYOUT_DERIVATION_TOO_TALL: secret-key')
     assert "推导区域高度不足" in msg and "scene_02.py 第 86 行" in msg and "EngineError" in msg
     assert "secret" not in msg and "/private" not in msg
+
+
+def test_simple_fraction_normalization_does_not_guess_math():
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("fraction_norm", OVERLAY/"pipeline/cue_normalization.py")
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    source=r'''from manim import *
+class Demo(AuthoredScene):
+    def construct(self):
+        a=MathTex(r"\ln(x/2026)")
+        b=MathTex("1/6")
+        c=MathTex("a/b/c")
+        d=MathTex("x^2/3")
+        e=MathTex("2x/3")
+        f=Text("x/2026")
+        g=mixed_text(("m","(t/2)"))
+'''
+    fixed,count=mod.normalize_simple_fraction_source(source)
+    assert count==3
+    values=[n.value for n in ast.walk(ast.parse(fixed)) if isinstance(n,ast.Constant) and isinstance(n.value,str)]
+    assert r"\ln(\frac{x}{2026})" in values
+    assert r"\frac{1}{6}" in values
+    assert r"(\frac{t}{2})" in values
+    for untouched in ("a/b/c","x^2/3","2x/3","x/2026"):
+        assert untouched in values
+    assert mod.normalize_simple_fraction_source(fixed)==(fixed,0)
+
+def test_video_repair_call_budget_is_shared():
+    root=OVERLAY/"pipeline"
+    assert "MAX_ROUNDS = 2" in (root/"scene_repair_support.py").read_text()
+    assert "MAX_RUNTIME_REPAIRS = 1" in (root/"runtime_render_repair.py").read_text()
+    text=(OVERLAY/"services/stages/render.py").read_text()
+    assert 'len(generation_attempts) >= 2' in text
+    assert "RUNTIME_REPAIR_BUDGET_EXHAUSTED" in text

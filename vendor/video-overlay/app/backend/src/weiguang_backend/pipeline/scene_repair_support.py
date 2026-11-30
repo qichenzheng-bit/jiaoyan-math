@@ -10,7 +10,7 @@ from .scene_output import Attempt
 from .source_assets import LessonSource
 from animation_engine.render.layout_constraints import layout_prompt_fields
 
-MAX_ROUNDS = 3
+MAX_ROUNDS = 2
 
 
 @dataclass

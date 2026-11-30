@@ -23,7 +23,7 @@ from .scene_output import SceneCodeRejected, read_scene_sources, write_scenes
 from .scene_repair_support import _merge, _repair_prompt
 from .source_assets import LessonSource
 
-MAX_RUNTIME_REPAIRS = 3
+MAX_RUNTIME_REPAIRS = 1
 _REPAIRABLE_PREFIXES = (
     "SCENE_RENDER_FAILED", "SCENE_ACTION_AFTER_LAST_CUE",
     "SCENE_ACTION_OVERRUN_AUDIO",

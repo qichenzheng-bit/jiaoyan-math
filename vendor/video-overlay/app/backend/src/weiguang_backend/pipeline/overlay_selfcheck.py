@@ -49,6 +49,19 @@ def main(argv=None):
     try:centered_derivation([r1,r2],top_y=0.5,bottom_y=-0.5,left_x=-5,right_x=5)
     except EngineError:pass
     else:raise AssertionError("derivation overflow not rejected")
+    # Moderate overflow must fit without AI; preserve exact row spacing and equality alignment.
+    r3,r4,r5=(Rectangle(width=4,height=1.0) for _ in range(3))
+    block2=centered_derivation([r3,r4,r5],top_y=2,bottom_y=-1.5,left_x=-3,right_x=3,line_buff=0.45)
+    assert block2.get_bottom()[1] >= -1.5-1e-6
+    assert 0.80-1e-6 <= r3.height < 1.0
+    assert abs(r3.get_bottom()[1]-r4.get_top()[1]-0.45)<1e-6
+    # Width-driven fitting and cumulative scale protection.
+    wide=Rectangle(width=5,height=0.6)
+    centered_derivation([wide],top_y=2,bottom_y=0,left_x=-2.25,right_x=2.25)
+    assert abs(wide.width-4.5)<1e-6
+    try:centered_derivation([wide],top_y=2,bottom_y=0,left_x=-1.8,right_x=1.8)
+    except EngineError:pass
+    else:raise AssertionError("derivation cumulative scale floor")
     src=prepare_lesson_source("求 x 的导数","利用基本公式得 1","1")
     with tempfile.TemporaryDirectory() as tmp:
         system=prompt_bundle.snapshot(src,src.prompt_payload(fps=60),Path(tmp))

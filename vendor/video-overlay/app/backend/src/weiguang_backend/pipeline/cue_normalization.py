@@ -6,6 +6,7 @@ caption information. The original validator remains the final authority.
 from __future__ import annotations
 
 import ast
+import re
 
 
 def _string(node):
@@ -161,13 +162,84 @@ def normalize_board_helper_source(source: str) -> tuple[str, int]:
     return result, len(edits)
 
 
+
+def normalize_simple_fraction_source(source: str) -> tuple[str, int]:
+    """Only normalize literal, isolated one-variable/integer divisions.
+
+    Never guess products, chained division, powers, function scope, subscripts
+    or LaTeX commands. Only an entire math literal or an entire parenthesized
+    atom of the form (x/2026) is eligible. Static validation remains authoritative.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return source, 0
+    # MathTex is a verified engine symbol; do not rewrite shadowed aliases.
+    names = {"MathTex", "SingleStringMathTex"}
+    shadowed = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
+    shadowed.update(n.arg for n in ast.walk(tree) if isinstance(n, ast.arg))
+    shadowed.update(n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef)))
+    names -= shadowed
+    atom = r"(?:[A-Za-z]|\d+)"
+    fraction = re.compile(r"(" + atom + r")\s*/\s*(" + atom + r")")
+    # Parenthesized atom is safe even inside a function or a larger formula.
+    # No backslash directly before '('; do not rewrite LaTeX delimiters.
+    parenthesized = re.compile(r"(?<!\\)\(\s*(" + atom + r")\s*/\s*(" + atom + r")\s*\)")
+    data = source.encode("utf-8")
+    offsets = [0]
+    for line in data.splitlines(keepends=True):
+        offsets.append(offsets[-1] + len(line))
+    edits = {}
+    def transform(node):
+        if not _string(node):
+            return
+        value = node.value
+        if not value.isascii() or r"\text" in value or r"\operatorname" in value:
+            return
+        match = fraction.fullmatch(value.strip())
+        def tex(m):
+            return r"\frac{" + m.group(1) + "}{" + m.group(2) + "}"
+        fixed = tex(match) if match else parenthesized.sub(lambda m: "(" + tex(m) + ")", value)
+        if fixed == value:
+            return
+        start = offsets[node.lineno - 1] + node.col_offset
+        end = offsets[node.end_lineno - 1] + node.end_col_offset
+        edits[(start, end)] = repr(fixed).encode("utf-8")
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or not any(
+            getattr(base, "id", getattr(base, "attr", "")) == "AuthoredScene" for base in cls.bases
+        ):
+            continue
+        for construct in cls.body:
+            if not isinstance(construct, ast.FunctionDef) or construct.name != "construct":
+                continue
+            for node in ast.walk(construct):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in names:
+                    for arg in node.args:
+                        transform(arg)
+                elif isinstance(node, ast.Tuple) and len(node.elts) == 2 and _string(node.elts[0]) and node.elts[0].value in ("m", "math"):
+                    transform(node.elts[1])
+    for (start, end), replacement in sorted(edits.items(), reverse=True):
+        data = data[:start] + replacement + data[end:]
+    result = data.decode("utf-8")
+    if edits:
+        try:
+            ast.parse(result)
+        except SyntaxError:
+            return source, 0
+    return result, len(edits)
+
+
 def normalize_cue_blocks(blocks, log=None):
     result = []
     total = 0
     helper_total = 0
+    fraction_total = 0
     for name, code in blocks:
         fixed, count = normalize_cue_source(code)
         fixed, helpers = normalize_board_helper_source(fixed)
+        fixed, fractions = normalize_simple_fraction_source(fixed)
+        fraction_total += fractions
         result.append((name, fixed))
         total += count
         helper_total += helpers
@@ -175,4 +247,6 @@ def normalize_cue_blocks(blocks, log=None):
         log("校验", f"程序已规范化 {total} 处口播参数（未额外调用 AI）")
     if helper_total and log:
         log("校验", f"程序已规范化 {helper_total} 处确定性辅助接口错误（未额外调用 AI）")
+    if fraction_total and log:
+        log("校验", f"程序已规范化 {fraction_total} 处无歧义的斜杠分式（未额外调用 AI）")
     return result
