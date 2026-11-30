@@ -49,7 +49,7 @@ def _signature(errors: list[str]) -> str:
             if token.isdigit() and len(token) <= 5:
                 line = token
                 break
-        parts.append(f"{head.strip()}:{line}:" + " ".join(detail.split())[:60])
+        parts.append(f"{head.strip()}:{line}:" + " ".join(detail.split()))
     return "|".join(sorted(parts))
 
 
@@ -151,9 +151,40 @@ def _merge(previous: dict[str, str], blocks: list[tuple[str, str]]) -> list[tupl
         replaced.add(target)
     return list(merged.items())
 
+def merge_static_repair(previous, blocks, errors):
+    """Only replace the failed scenes. Ambiguous or empty output is not a repair."""
+    if not blocks:
+        raise ValueError("SCENE_REPAIR_NO_CODE: 模型没有返回代码块")
+    if not previous:
+        return blocks
+    targets = _failed_scenes(errors, previous)
+    titles = [name for name, _ in blocks]
+    if len(blocks) == 1 and not titles[0] and len(targets) == 1:
+        blocks = [(next(iter(targets)), blocks[0][1])]
+        titles = [blocks[0][0]]
+    if any(not name or name not in targets for name in titles) or len(titles) != len(set(titles)):
+        raise ValueError("SCENE_REPAIR_INVALID_TARGET: 只允许返回出错场景的原始标题，不得新增、重命名或重复场景")
+    replacements = dict(blocks)
+    return [(name, replacements.get(name, code)) for name, code in previous.items()]
+
+
+def save_repair_draft(folder: Path, blocks):
+    """Keep the latest failed candidate available for diagnosis and the next round."""
+    from .scene_output import scene_file_names
+    directory = Path(folder) / "draft"
+    directory.mkdir(parents=True, exist_ok=True)
+    names = scene_file_names(blocks)
+    for name, (_, code) in zip(names, blocks):
+        (directory / (name + ".py")).write_text(code.rstrip() + "\n", encoding="utf-8")
+    expected = {name + ".py" for name in names}
+    for path in directory.glob("*.py"):
+        if path.name not in expected:
+            path.unlink()
+
+
 def _current_sources(folder: Path) -> dict[str, str]:
-    """优先取已通过校验的场景；校验没过时取草稿，保证修复轮次看得到原代码。"""
-    for name in ("scenes", "draft"):
+    """优先读取最新草稿，避免修复失败后退回旧的场景源码。"""
+    for name in ("draft", "scenes"):
         directory = folder / name
         if not directory.is_dir():
             continue
