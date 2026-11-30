@@ -1,4 +1,4 @@
-### 示例五：两小问跨幕衔接（`fit_stem` 居中避让 + 小问切换保留结论）
+### 示例五：两小问跨幕衔接（`fit_stem` 居中避让 + 全部小问保留 + 小问切换保留结论）
 
 ```python title=scene_05
 from manim import *
@@ -37,9 +37,9 @@ class MeanValueScene01(AuthoredScene):
         highlight_clause(self, l1, l2, l3)
         self.end_cue("mv_02")
 
-        # 讲第 (1) 小问时顶部仅聚焦「主题干 + 第 (1) 小问」，保持视觉居中
-        stem_p1 = VGroup(l1.copy(), l2.copy()).arrange(DOWN, aligned_edge=LEFT, buff=0.14).scale(0.82)
-        fit_stem(stem_p1, bounds, max_height=1.50)
+        # 讲第 (1) 小问时完整题干及两问整体移至顶部，保持视觉居中
+        stem_p1 = full_stem.copy().arrange(DOWN, aligned_edge=LEFT, buff=0.14)
+        fit_stem(stem_p1, bounds, max_height=1.85)
 
         guide1 = board_note(
             [("t", "突破口：把 "), ("m", r"\int_{-1}^{1}f(x)\,\mathrm{d}x=0"), ("t", " 从 "), ("m", r"0"), ("t", " 拆成对称两段，利用 "), ("m", r"f(-x)<f(x)\ (x>0)"), ("t", " 比较大小。")],
@@ -61,7 +61,7 @@ class MeanValueScene01(AuthoredScene):
             pause_before_seconds=0.45,
             tts_text="先来看第 1 问：怎么证 a 大于 0？把负 1 到 1 拆成负 1 到 0 加 0 到 1，再借助严格单调递增比一比两边大小就行。",
         )
-        self.play(FadeOut(l3), Transform(VGroup(l1, l2), stem_p1), run_time=min(0.45, max(0.1, self.cue_time_left() * 0.25)))
+        self.play(Transform(full_stem, stem_p1), run_time=min(0.45, max(0.1, self.cue_time_left() * 0.25)))
         self.play(FadeIn(guide1), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.35)))
         self.end_cue("mv_03")
 
@@ -91,11 +91,12 @@ class MeanValueScene02(AuthoredScene):
         self.camera.background_color = "#FFFFFF"
         bounds = board_bounds()
 
-        # 切幕进入第 (2) 问：顶部聚焦「主题干 + 第 (2) 小问」，并显式保留第 (1) 问已证结论
+        # 切幕进入第 (2) 问：完整重建全部题干及两问，并显式保留第 (1) 问已证结论
         l1 = mixed_text(("t", "设可导函数 "), ("m", r"f(x)"), ("t", " 严格单调递增，且 "), ("m", r"\int_{-1}^{1}f(x)\,\mathrm{d}x=0"), ("t", "，设 "), ("m", r"a=\int_{0}^{1}f(x)\,\mathrm{d}x"), ("t", "。"), font_size=26, color=INK_BLACK)
         l3 = mixed_text(("m", r"(2)"), ("t", " 若 "), ("m", r"F(x)=a(1-x^2)+\int_{1}^{x}f(t)\,\mathrm{d}t"), ("t", "，证明存在 "), ("m", r"\xi\in(-1,1)"), ("t", " 使得 "), ("m", r"F''(\xi)=0"), ("t", "。"), font_size=26, color=INK_BLACK)
-        stem_p2 = VGroup(l1, l3).arrange(DOWN, aligned_edge=LEFT, buff=0.14).scale(0.82)
-        fit_stem(stem_p2, bounds, max_height=1.50)
+        l2 = mixed_text(("m", r"(1)"), ("t", " 证明："), ("m", r"a>0"), ("t", "；"), font_size=26, color=INK_BLACK)
+        stem_p2 = VGroup(l1, l2, l3).arrange(DOWN, aligned_edge=LEFT, buff=0.14)
+        fit_stem(stem_p2, bounds, max_height=1.85)
 
         kept_p1 = mixed_text(("t", "第(1)问已证："), ("m", r"a>0"), font_size=23, color=HIGHLIGHT_BLUE)
         kept_p1.next_to(stem_p2, DOWN, buff=0.22).set_x(0.0)
