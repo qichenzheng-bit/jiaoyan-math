@@ -184,3 +184,24 @@ def test_research06_3_reasoning_dependencies_and_subgoals():
     assert "矩阵高次幂" in sample
     assert "AP=P" in sample
     assert "3^n+1&3^n-1" in sample
+
+
+def test_research06_4_construct_motivation_and_validity():
+    for business in ("question", "knowledge"):
+        shared = bundle.shared_specs(business)
+        assert "关键数学变形与构造的形成过程" in shared
+        assert "基础运算、常规变形和关键构造" in shared
+        assert "不在公布构造后才补理由" in shared
+        assert "构造后的正式推导与合法性" in shared
+        assert "不偏离可信推荐解析" in shared
+        meta = {"source_context": {"business_type": business, "teaching_type": "with_proof"}}
+        rules = bundle.capture_rules(meta, "证明", "辅助函数 罗尔定理", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "关键数学变形与构造的形成过程" in rules[key]
+            assert "构造后的正式推导与合法性" in rules[key]
+    guide = bundle.entry("examples/teaching/B03_guidance.md")
+    assert "不强制将换元引导另设一幕" in guide
+    assert "不需要独立分项计算" in guide or "误当成需要独立分项计算" in guide
+    proof = bundle.entry("examples/teaching/B20_proof.md")
+    assert "这只是目标，不是已知" in proof
+    assert "F(0)=f(0)=0=F(1)" in proof
