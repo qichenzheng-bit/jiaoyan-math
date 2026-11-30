@@ -114,3 +114,17 @@ def test_research07_review_keeps_hard_rules_consistent():
     assert "fit_stem(stem_top, bounds)" in graph
     assert ".scale(0.70)" not in graph
     assert "x 大于 x 平方" in graph
+
+
+def test_research07_knowledge_examples_retain_full_stems():
+    for folder, prefix in (("with_proof", "D"), ("without_proof", "E")):
+        for idx in range(1, 7):
+            sample = bundle.entry(f"examples/knowledge/{folder}/{prefix}{idx:02}.md")
+            scene = sample.split("```python title=scene_03", 1)[1].split("```", 1)[0]
+            assert "line_1 = mixed_text" in scene or "line_1 = VGroup(mixed_text" in scene
+            assert "完整题干在本题讲解中持续可见" in sample
+    d02 = bundle.entry("examples/knowledge/with_proof/D02.md").split("```python title=scene_03", 1)[1].split("```", 1)[0]
+    assert "FadeOut(line_1)" not in d02
+    e02 = bundle.entry("examples/knowledge/without_proof/E02.md").split("```python title=scene_03", 1)[1].split("```", 1)[0]
+    assert e02.index('self.end_cue("E02_3_1")') < e02.index("answer_1 = MathTex")
+    assert e02.index('self.end_cue("E02_3_1a")') < e02.index("FadeOut(line_1)")
