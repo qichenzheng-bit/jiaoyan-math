@@ -994,32 +994,45 @@ with sync_playwright() as p:
                 # A completed/existing work turn must not hide newly selected images.
                 import base64
                 png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b1sAAAAASUVORK5CYII=")
-                file_route="**/api/files?name=extra.png"
+                file_route="**/api/files?name=extra*.png"
                 material_route="**/api/workspaces/agent-work-demo/materials"
                 agent_route="**/api/workspaces/agent-work-demo/agent"
                 def extra_file(route):
-                    route.fulfill(json={"id":"extra-file","name":"extra.png","media_type":"image/png"})
+                    name=route.request.url.rsplit("=",1)[1]
+                    route.fulfill(json={"id":name,"name":name,"media_type":"image/png"})
                 def extra_material(route):
-                    assert route.request.post_data_json["file_ids"]==["extra-file"]
-                    route.fulfill(json={"id":"agent-work-demo","title":"持续工作预览","materials":[{"id":"agent-material","file":{"id":"agent-pdf","name":"高等数学.pdf","media_type":"application/pdf"},"total_units":100,"verified_units":5,"next_unit":6,"batches":[]},{"id":"extra-material","file":{"id":"extra-file","name":"extra.png","media_type":"image/png"},"total_units":1,"verified_units":0,"next_unit":1,"batches":[]}]})
+                    assert route.request.post_data_json["file_ids"]==[f"extra{i}.png" for i in range(6)]
+                    assert route.request.post_data_json["image_sequence"] is True
+                    route.fulfill(json={"id":"agent-work-demo","title":"持续工作预览","sequence_material_id":"extra-material","materials":[{"id":"agent-material","file":{"id":"agent-pdf","name":"高等数学.pdf","media_type":"application/pdf"},"total_units":100,"verified_units":5,"next_unit":6,"batches":[]},{"id":"extra-material","file":{"id":"extra-sequence","name":"新增图片.pdf","media_type":"application/pdf"},"total_units":6,"verified_units":0,"next_unit":1,"batches":[]}]})
                 def extra_agent(route):
                     if route.request.method!="POST":
                         route.fallback()
                         return
                     assert route.request.post_data_json["selected_id"]=="extra-material"
-                    assert "extra.png" in route.request.post_data_json["instruction"]
+                    assert "extra0.png" in route.request.post_data_json["instruction"]
                     route.fulfill(json={"id":"extra-agent","instruction":route.request.post_data_json["instruction"],"model":"Auto","effort":"medium","state":"done","detail":"已完成"})
                 page.route(file_route,extra_file)
                 page.route(material_route,extra_material)
                 page.route(agent_route,extra_agent)
                 try:
                     page.get_by_role("button",name="添加资料",exact=True).click()
-                    page.get_by_role("dialog",name="添加资料").locator('input[accept="image/*"][multiple]').set_input_files({"name":"extra.png","mimeType":"image/png","buffer":png})
+                    page.get_by_role("dialog",name="添加资料").locator('input[accept="image/*"][multiple]').set_input_files([{"name":f"extra{i}.png","mimeType":"image/png","buffer":png} for i in range(6)])
                     pending=page.locator(".agent-composer .work-pending-attachments")
-                    expect(pending.get_by_alt_text("extra.png")).to_be_visible()
+                    expect(pending.get_by_alt_text("extra0.png")).to_be_visible()
+                    expect(pending.locator(".wg-attachment-tile")).to_have_count(6)
                     expect(page.get_by_label("继续识别指令")).to_have_value("")
                     send=page.get_by_role("button",name="发送给 AI",exact=True)
                     expect(send).to_be_enabled()
+                    for width in (320,393):
+                        page.set_viewport_size({"width":width,"height":873})
+                        expect(send).to_be_in_viewport(ratio=1)
+                        expect(page.get_by_role("button",name="打开模型选择",exact=True)).to_be_in_viewport(ratio=1)
+                        assert pending.locator(".wg-attachment-strip").evaluate("(el)=>el.scrollWidth>el.clientWidth")
+                        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+                        page.get_by_label("继续识别指令").fill("把这些题目继续录入")
+                        expect(send).to_be_enabled()
+                        expect(send).to_be_in_viewport(ratio=1)
+                        page.get_by_label("继续识别指令").fill("")
                     with page.expect_request(lambda req:req.url.endswith("/agent") and req.method=="POST"):
                         send.click()
                     expect(pending).to_have_count(0)
