@@ -68,3 +68,31 @@ def test_research07_visual_decision_layers_and_drawing():
     assert "不重画坐标系与边界" in bundle.entry("examples/teaching/B12_integral_scan.md")
     assert "不从投影外观推出未证结论" in bundle.entry("examples/teaching/B19_spatial_projection.md")
     assert "不是任意曲线与文字的精确碰撞求解器" in bundle.entry("examples/teaching/B11_label_clearance.md")
+
+
+def test_research07_dynamics_views_state_and_static_boundary():
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        rules = bundle.capture_rules({"source_context": {"business_type": business, "teaching_type": typ}}, "", "", "题源")
+        variants = [rules]
+        variants.extend(rules.get("resolved_scopes", {}).values())
+        for variant in variants:
+            for key in ("system", "repair_system", "editor_system"):
+                if key not in variant:
+                    continue
+                prompt = variant[key]
+                for title in ("## 07.7 数学图像动态演示", "## 07.8 图像迁移与数学视图转换",
+                              "## 07.9 图像状态保留、隐藏与恢复", "## 07.10 布局技术约束与空间不足处理"):
+                    assert prompt.count(title) == 1
+                for rule in ("关联对象由统一数学参数驱动", "关键状态留足观察时间",
+                             "禁止将无连续数学对应的视图随意形变", "不引用前一场景局部变量",
+                             "隐藏策略不得删除题干、条件、选项或小问", "不叠加重复 updater",
+                             "静态校验不能准确判定实际视觉碰撞", "不新增渲染前视觉审核",
+                             "正式执行时按需使用的诊断"):
+                    assert rule in prompt
+        assert len(rules["system"].encode("utf-8")) < 40000
+    assert "不依赖未验证的相机接口" in bundle.entry("examples/technical/C11_native_plot.md")
+    assert "不试渲染" in bundle.entry("examples/technical/C08_layout_watch.md")
+    assert "不重复绘制已建立的图" in bundle.entry("examples/technical/C10_scene_restore.md")
+    assert "不恢复无用历史对象" in bundle.entry("examples/technical/C10_scene_restore.md")
+    assert "仅调整具体技术错误及其必要依赖" in bundle.entry("manim_repair.md")
