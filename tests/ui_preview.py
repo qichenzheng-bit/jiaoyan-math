@@ -1403,6 +1403,33 @@ with sync_playwright() as p:
                     if width==393:
                         page.evaluate("document.fonts.ready")
                         page.screenshot(path=str(OUT/("phone-module-"+label+".png")),full_page=False)
+            print('UI case: edit registered question original number',flush=True)
+            edit_row={**items[0],"question_type":"综合题","difficulty":"中等"}
+            edit_link={"source_id":source["id"],"source_title":source["title"],"provenance_role":"original","original_question_number":"","occurrences":[{"document_id":"demo","item_uid":"q1","original_question_number":"","page_start":3,"chapter":""}]}
+            def question_number_fixture(route):
+                if route.request.method=="PUT":
+                    payload=route.request.post_data_json
+                    edit_row.update(revision=edit_row["revision"]+1)
+                    edit_link["occurrences"][0]["original_question_number"]=payload["source_number_edits"][0]["original_question_number"]
+                route.fulfill(json=edit_row)
+            page.route("**/api/resources/q1",question_number_fixture)
+            page.route("**/api/resources/q1/sources",lambda route:route.fulfill(json={"revision":1,"items":[edit_link]}))
+            page.route("**/api/resources/duplicates",lambda route:route.fulfill(json=[]))
+            try:
+                page.set_viewport_size({"width":393,"height":873})
+                visit(page,"/resource-edit/q1",".source-number-editor")
+                number_field=page.get_by_label("原始题号",exact=True)
+                expect(number_field).to_be_visible()
+                number_field.fill("29.5")
+                with page.expect_request(lambda req:req.url.endswith("/api/resources/q1") and req.method=="PUT") as saved_number:
+                    page.get_by_role("button",name="保存修改",exact=True).click()
+                assert saved_number.value.post_data_json["source_number_edits"]==[{"source_id":source["id"],"provenance_role":"original","document_id":"demo","item_uid":"q1","original_question_number":"29.5"}]
+                expect(page.get_by_text("保存成功",exact=True)).to_be_visible()
+                expect(number_field).to_have_value("29.5")
+            finally:
+                page.unroute("**/api/resources/q1")
+                page.unroute("**/api/resources/q1/sources")
+                page.unroute("**/api/resources/duplicates")
             print('UI case: compact single review original-only and fixed controls',flush=True)
             compact_row={**review_clean,"id":"compact-single","reviewed_uids":[],"provenance":{"single_review":True,"auto_enrichment":True,"file_id":"agent-pdf","file_name":"高等数学.pdf","file_media_type":"application/pdf","workspace_id":"agent-work-demo","work_material_id":"agent-material","work_batch_id":"agent-batch","start":1,"end":5},"items":[{**review_clean["items"][0],"knowledge_tags":["函数极限","连续函数"],"primary_knowledge_tag":"函数极限","generated_fields":["answer","solution"]}]}
             compact_row['items'].append({**compact_row['items'][0], 'uid':'compact-part-two', 'title':'两小问示例', 'content':'共同题干'+'甲'*90+' '+r'$\frac{x^2+1}{x^2+2}$'+'\n(1) 计算甲\n(2) 计算乙', 'answer':'(1) 甲答案\n(2) 乙答案', 'solution':'(1) 甲解析\n(2) 乙解析', 'question_data':{'version':1,'stem':'共同题干'+'甲'*90+' '+r'$\frac{x^2+1}{x^2+2}$','subquestions':[{'number':1,'content':'计算甲','answer':'甲答案','methods':[{'body':'甲解析','recommended':True}]},{'number':2,'content':'计算乙','answer':'乙答案','methods':[{'body':'乙解析','recommended':True}]}]}})
