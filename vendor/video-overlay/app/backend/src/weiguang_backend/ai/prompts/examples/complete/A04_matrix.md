@@ -21,7 +21,7 @@ class MatrixRankExample(AuthoredScene):
             "alg_01",
             "求矩阵 A 的秩。矩阵第一行为一、二、一，第二行为二、四、三，第三行为三、六、四。",
             "",
-            tts_text="同学们好，求具体矩阵的秩先别急着硬算行列式，先来看这道三阶矩阵 A 的已知元素。",
+            tts_text="求矩阵 A 的秩。矩阵第一行为一、二、一，第二行为二、四、三，第三行为三、六、四。",
         )
         self.play(FadeIn(stem), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.45)))
         self.end_cue("alg_01")
@@ -30,7 +30,7 @@ class MatrixRankExample(AuthoredScene):
             "alg_02",
             "求秩可以利用初等行变换化为行阶梯形，再数非零行。",
             "",
-            tts_text="矩阵元素全为整数，求秩最稳妥的办法是只做初等行变换化为行阶梯形。",
+            tts_text="求秩可以利用初等行变换化为行阶梯形，再数非零行。",
         )
         highlight_clause(self, stem[0])
         self.end_cue("alg_02")
