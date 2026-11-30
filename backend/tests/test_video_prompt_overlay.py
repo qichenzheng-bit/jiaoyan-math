@@ -350,3 +350,29 @@ def test_final_prompt_budgets_and_scope_isolation():
         assert counts["technical"] <= 2
         assert selected["repair_system"] == base["repair_system"]
         assert selected["editor_system"] == base["editor_system"]
+
+def test_research12_guidance_board_and_optional_summary():
+    for business, typ in (("question", "auto"), ("knowledge", "with_proof"),
+                          ("knowledge", "without_proof"), ("knowledge", "auto")):
+        meta = {"source_context": {"business_type": business, "teaching_type": typ}}
+        rules = bundle.capture_rules(meta, "", "", "题源")
+        for variant in [rules, *rules.get("resolved_scopes", {}).values()]:
+            for key in ("system", "repair_system", "editor_system"):
+                if key not in variant:
+                    continue
+                prompt = variant[key]
+                assert "必须有简洁可见的思维引导板书及对应口播" in prompt
+                assert "不能仅口播、仅高亮题干或仅显示字幕" in prompt
+                assert "每个小问正式求解前必须有针对当前设问的思维引导板书及口播" in prompt
+                assert "必需的思维引导、核心知识及关键推导仍须按对应公共规则板书" in prompt
+                assert "核心知识通过板书与口播" in prompt
+                assert "可仅口播或配合题干高亮" not in prompt
+                assert "完整题干、全部条件、选项和小问在本题讲解全程保留" in prompt
+                if business == "question":
+                    assert "简单题无额外迁移价值时直接自然结束" in prompt
+                else:
+                    assert "简单题无额外迁移价值时直接自然结束" not in prompt
+                    assert "教学路径收束与方法迁移（知识单元）" in prompt
+                bundle.ensure_budget(prompt, "题源")
+    assert "所有必需引导均须有对应板书" in bundle.entry("examples/teaching/B03_guidance.md")
+    assert "不强制总结" in bundle.entry("examples/teaching/B18_summary.md")
