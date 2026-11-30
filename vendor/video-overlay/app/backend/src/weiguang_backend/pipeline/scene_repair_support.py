@@ -38,7 +38,7 @@ def _signature(errors: list[str]) -> str:
 
     细节必须参与比较。曾经的实现只看「码 + 行号」，于是第 2 轮把 `\\lor` 换成
     另一个非法符号时（位置与错误码都没变、具体原因已经变了）会被判成「错误与
-    上一轮完全一致」，直接放弃、白扔第 3 轮修复机会。细节按空白归一后截断，
+    上一轮完全一致」，直接放弃、白扔第 3 轮修复机会。细节按空白归一，
     避免换行/空格差异把同一条错误看成两条。
     """
     parts = []
@@ -180,6 +180,7 @@ def save_repair_draft(folder: Path, blocks):
     for path in directory.glob("*.py"):
         if path.name not in expected:
             path.unlink()
+    (directory / "order.json").write_text(json.dumps(names), encoding="utf-8")
 
 
 def _current_sources(folder: Path) -> dict[str, str]:
@@ -190,6 +191,11 @@ def _current_sources(folder: Path) -> dict[str, str]:
             continue
         sources = {path.stem: path.read_text(encoding="utf-8")
                    for path in sorted(directory.glob("*.py"))}
+        order_file = directory / "order.json"
+        if order_file.is_file():
+            order = json.loads(order_file.read_text(encoding="utf-8"))
+            if isinstance(order, list) and set(order) == set(sources) and len(order) == len(sources):
+                return {key: sources[key] for key in order}
         if sources:
             return sources
     return {}
