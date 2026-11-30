@@ -292,3 +292,23 @@ def test_research06_8_visual_teaching_purpose_and_mathematical_use():
     plot = bundle.entry("examples/teaching/B10_plot.md")
     assert "有限的左右导数均存在且相等" in plot
     assert "不强行画对数曲线" in plot
+
+
+def test_research06_9_summary_transfer_and_scope_isolation():
+    question = bundle.shared_specs("question")
+    assert "教学路径收束与方法迁移" in question
+    assert "不在总结阶段首次补充正式推导中遗漏的必要数学依据" in question
+    assert "恢复完整原题" in question
+    for typ in ("with_proof", "without_proof", "auto"):
+        meta = {"source_context": {"business_type": "knowledge", "teaching_type": typ}}
+        rules = bundle.capture_rules(meta, "知识单元", "分部积分 方法", "题源")
+        for key in ("system", "repair_system", "editor_system"):
+            assert "教学路径收束与方法迁移（知识单元）" in rules[key]
+            assert "恢复完整原题" not in rules[key]
+            assert "无证明课程不新增正式证明" in rules[key]
+    rules = bundle.capture_rules({}, "积分", "换元 分部积分", "题源")
+    for key in ("system", "repair_system", "editor_system"):
+        assert "教学路径收束与方法迁移" in rules[key]
+        assert "教学路径收束与方法迁移（知识单元）" not in rules[key]
+    assert "不是固定的三步积分法" in bundle.entry("examples/teaching/B18_summary.md")
+    assert "无证明课程仅总结" in bundle.entry("examples/knowledge/teaching/F10.md")
