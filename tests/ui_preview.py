@@ -78,7 +78,7 @@ def answer(route):
     if p=="/workspaces/agent-work-demo":
         result={"id":"agent-work-demo","title":"持续工作预览","materials":[{"id":"agent-material","file":{"id":"agent-pdf","name":"高等数学.pdf","media_type":"application/pdf"},"total_units":100,"verified_units":5,"next_unit":6,"batches":[{"id":"agent-batch","start":1,"end":5,"units":[],"verified":True}]}]}
     if p=="/workspaces/agent-work-demo/agent/history":
-        result=[{"id":"old-agent-plan","instruction":"先识别旧教材","model":"Auto","effort":"default","state":"cancelled","detail":"已取消","plan":{"action":"recognize","file_name":"旧教材.pdf","explanation":"历史计划"}}]
+        result=[{"id":"old-agent-plan","instruction":"先识别旧教材","model":"Auto","effort":"default","state":"cancelled","detail":"已取消","plan":{"action":"recognize","file_name":"旧教材.pdf","explanation":"历史计划"},"steps":[{"id":"old-review-1","tool":"native_intake_review","state":"done","detail":"已生成","result":{"id":"old-review-a","item_count":2}},{"id":"old-review-2","tool":"native_text_review","state":"done","detail":"已生成","result":{"id":"old-review-b","item_count":3}},{"id":"old-review-repeat","tool":"native_intake_review","state":"done","detail":"已生成","result":{"id":"old-review-a","item_count":2}}]}]
     if p in ("/workspaces/agent-work-demo/agent","/workspaces/agent-work-demo/agent/advance"):
         advancing=p.endswith("/advance")
         if advancing:assert route.request.method=="POST" and route.request.post_data_json["plan_id"]=="agent-plan"
@@ -979,6 +979,11 @@ with sync_playwright() as p:
             visit(page,"/work?workspace=agent-work-demo",".agent-workflow")
             expect(page.get_by_label("实际工作进度")).to_contain_text("已识别 5/5")
             expect(page.get_by_text("先识别旧教材",exact=True)).to_be_visible()
+            old_results=page.get_by_label("已生成审核成果").first
+            expect(old_results.get_by_role("link")).to_have_count(2)
+            for job in ("old-review-a","old-review-b"):
+                expect(old_results.locator(f'a[href*="job={job}&review=1"]')).to_be_visible()
+            assert not page.locator(".agent-historical").first.evaluate("(el)=>el.open")
             expect(page.get_by_label("继续识别指令")).to_be_visible()
             expect(page.locator(".agent-manual")).to_have_count(0)
             if GROUP=="mobile":
@@ -1013,7 +1018,7 @@ with sync_playwright() as p:
                     assert route.request.post_data_json["selected_id"]=="extra-material"
                     assert "extra0.png" in route.request.post_data_json["instruction"]
                     assert "extra6.png" not in route.request.post_data_json["instruction"]
-                    route.fulfill(json={"id":"extra-agent","instruction":route.request.post_data_json["instruction"],"model":"Auto","effort":"medium","state":"done","detail":"已完成"})
+                    route.fulfill(json={"id":"extra-agent","instruction":route.request.post_data_json["instruction"],"model":"Auto","effort":"medium","state":"done","detail":"已完成","steps":[{"id":"new-review-1","tool":"native_intake_review","state":"done","detail":"已生成","result":{"id":"new-review-a","item_count":1}},{"id":"new-review-2","tool":"native_intake_review","state":"done","detail":"已生成","result":{"id":"new-review-b","item_count":2}}]})
                 page.route(file_route,extra_file)
                 page.route(material_route,extra_material)
                 page.route(agent_route,extra_agent)
@@ -1047,6 +1052,8 @@ with sync_playwright() as p:
                     with page.expect_request(lambda req:req.url.endswith("/agent") and req.method=="POST"):
                         send.click()
                     expect(pending).to_have_count(0)
+                    for job in ("old-review-a","old-review-b","new-review-a","new-review-b"):
+                        expect(page.get_by_label("已生成审核成果").locator(f'a[href*="job={job}&review=1"]')).to_be_visible()
                     assert uploaded_extra==[f"extra{i}.png" for i in range(6)]
                 finally:
                     page.unroute(file_route,extra_file)
