@@ -5,7 +5,7 @@ from manim import *
 from animation_engine.code.authored_scene import AuthoredScene
 from animation_engine.code.board_kit import (
     HIGHLIGHT_BLUE, INK_BLACK, aside_card,
-    board_bounds, highlight_clause, matrix_chain, mixed_text,
+    board_bounds, fit_stem, highlight_clause, matrix_chain, mixed_text,
 )
 
 
@@ -19,7 +19,7 @@ class MatrixRankExample(AuthoredScene):
 
         self.start_cue(
             "alg_01",
-            "同学们好，求具体矩阵的秩先别急着硬算行列式，先来看这道三阶矩阵 A 的已知元素。",
+            "求矩阵 A 的秩。矩阵第一行为一、二、一，第二行为二、四、三，第三行为三、六、四。",
             "",
             tts_text="同学们好，求具体矩阵的秩先别急着硬算行列式，先来看这道三阶矩阵 A 的已知元素。",
         )
@@ -28,20 +28,20 @@ class MatrixRankExample(AuthoredScene):
 
         self.start_cue(
             "alg_02",
-            "矩阵元素全为整数，求秩最稳妥的办法是只做初等行变换化为行阶梯形。",
+            "求秩可以利用初等行变换化为行阶梯形，再数非零行。",
             "",
             tts_text="矩阵元素全为整数，求秩最稳妥的办法是只做初等行变换化为行阶梯形。",
         )
         highlight_clause(self, stem[0])
         self.end_cue("alg_02")
 
-        stem_top = stem.copy().scale(0.80)
-        stem_top.move_to([max(bounds["stem_left_x"] + stem_top.width / 2.0, min(0.0, bounds["stem_right_x"] - stem_top.width / 2.0)), min(3.55, bounds["stem_top_y"]) - stem_top.height / 2.0, 0.0])
+        stem_top = stem.copy()
+        fit_stem(stem_top, bounds)
 
         rule_tip = mixed_text(
             ("t", "核心知识点：初等行变换不改变矩阵的秩；注意"),
             ("m", r"r_2 - 2r_1"), ("t", "，"), ("m", r"r_3 - 3r_1"),
-            ("t", " 时严禁混用列变换。"),
+            ("t", " 表示对第二、三行的倍加操作。"),
             font_size=24, color=HIGHLIGHT_BLUE,
         )
         chain = matrix_chain(
@@ -54,7 +54,7 @@ class MatrixRankExample(AuthoredScene):
             max_width=12.4,
             scale=0.68,
         )
-        rank_res = MathTex(r"r(A) = 2", color=INK_BLACK, font_size=34
+        rank_res = MathTex(r"r(A) = 2", color=INK_BLACK, font_size=34)
         work = VGroup(rule_tip, chain, rank_res).arrange(DOWN, aligned_edge=LEFT, buff=0.38)
         work.next_to(stem_top, DOWN, buff=0.40).set_x(0.0)
 
@@ -66,7 +66,9 @@ class MatrixRankExample(AuthoredScene):
             tts_text="首先牢记知识点：初等变换不改变矩阵的秩，习惯上全过程只做初等行变换。我们先用第二行减 2 倍第一行，第三行减 3 倍第一行。",
         )
         self.play(Transform(stem, stem_top), run_time=min(0.45, max(0.1, self.cue_time_left() * 0.25)))
-        self.play(Write(rule_tip), Write(chain), run_time=min(1.0, max(0.1, self.cue_time_left() * 0.55)))
+        self.play(Write(rule_tip), run_time=min(0.5, self.cue_time_left() * 0.2))
+        tokens = [obj for row in chain for obj in row]
+        self.play(Write(VGroup(*tokens[:3])), run_time=min(0.8, self.cue_time_left() * 0.65))
         self.end_cue("alg_03")
 
         self.start_cue(
@@ -75,7 +77,8 @@ class MatrixRankExample(AuthoredScene):
             "",
             tts_text="接着用第三行减去第二行，第三行全部清零。此时行阶梯形恰有两个非零行，因此矩阵 A 的秩 r A 等于 2。",
         )
-        self.play(Write(rank_res), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.45)))
+        self.play(Write(VGroup(*tokens[3:])), run_time=min(0.75, self.cue_time_left() * 0.45))
+        self.play(Write(rank_res), run_time=min(0.45, self.cue_time_left() * 0.35))
         box = SurroundingRectangle(rank_res, color=HIGHLIGHT_BLUE, buff=0.10)
         self.play(Create(box), run_time=min(0.30, max(0.05, self.cue_time_left() * 0.25)))
         self.end_cue("alg_04")
