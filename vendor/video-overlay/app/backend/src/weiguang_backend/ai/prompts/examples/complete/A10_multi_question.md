@@ -48,9 +48,9 @@ class MeanValueScene01(AuthoredScene):
         )
         guide1.next_to(stem_p1, DOWN, buff=0.34).set_x(0.0)
 
-        p1_s1 = MathTex(r"\int_{-1}^{0}f(x)\,\mathrm{d}x + \int_{0}^{1}f(x)\,\mathrm{d}x = 0", color=INK_BLACK).scale(0.72)
+        p1_s1 = MathTex(r"\int_{-1}^{0}f(x)\,\mathrm{d}x + \int_{0}^{1}f(x)\,\mathrm{d}x = 0", color=INK_BLACK, font_size=30
         p1_s2 = mixed_text(("t", "当 "), ("m", r"t\in(0,1]"), ("t", " 时，"), ("m", r"-t<t\Rightarrow f(-t)<f(t)"), ("t", "，故 "), ("m", r"\int_{-1}^{0}f(x)\,\mathrm{d}x = \int_{0}^{1}f(-t)\,\mathrm{d}t < \int_{0}^{1}f(t)\,\mathrm{d}t = a"), font_size=24, color=INK_BLACK)
-        p1_s3 = MathTex(r"\Longrightarrow -a < a \Longrightarrow 2a > 0 \Longrightarrow a > 0", color=INK_BLACK).scale(0.74)
+        p1_s3 = MathTex(r"\Longrightarrow -a < a \Longrightarrow 2a > 0 \Longrightarrow a > 0", color=INK_BLACK, font_size=30
         proof1 = VGroup(p1_s1, p1_s2, p1_s3).arrange(DOWN, aligned_edge=LEFT, buff=0.30)
         proof1.next_to(guide1, DOWN, buff=0.34).set_x(0.0)
 
@@ -102,7 +102,7 @@ class MeanValueScene02(AuthoredScene):
         kept_p1.next_to(stem_p2, DOWN, buff=0.22).set_x(0.0)
         self.add(stem_p2, kept_p1)
 
-        s1 = MathTex(r"F(1)=0,\quad F(-1)=-\int_{-1}^{1}f(t)\,\mathrm{d}t=0,\quad F(0)=a-\int_{0}^{1}f(t)\,\mathrm{d}t=0", color=INK_BLACK).scale(0.70)
+        s1 = MathTex(r"F(1)=0,\quad F(-1)=-\int_{-1}^{1}f(t)\,\mathrm{d}t=0,\quad F(0)=a-\int_{0}^{1}f(t)\,\mathrm{d}t=0", color=INK_BLACK, font_size=30
         warn_r = board_note(
             [("t", "易错提醒："), ("m", r"f"), ("t", " 可导保证 "), ("m", r"F"), ("t", " 在 "), ("m", r"[-1,1]"), ("t", " 二阶可导；两次罗尔必须凑齐 "), ("m", r"3"), ("t", " 个零点。")],
             color="#B91C1C",

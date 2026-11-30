@@ -54,7 +54,7 @@ class MatrixRankExample(AuthoredScene):
             max_width=12.4,
             scale=0.68,
         )
-        rank_res = MathTex(r"r(A) = 2", color=INK_BLACK).scale(0.78)
+        rank_res = MathTex(r"r(A) = 2", color=INK_BLACK, font_size=34
         work = VGroup(rule_tip, chain, rank_res).arrange(DOWN, aligned_edge=LEFT, buff=0.38)
         work.next_to(stem_top, DOWN, buff=0.40).set_x(0.0)
 

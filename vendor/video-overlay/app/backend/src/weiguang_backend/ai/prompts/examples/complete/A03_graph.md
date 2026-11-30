@@ -5,7 +5,7 @@ from manim import *
 from animation_engine.code.authored_scene import AuthoredScene
 from animation_engine.code.board_kit import (
     HIGHLIGHT_BLUE, INK_BLACK, aside_card, board_bounds,
-    integral_area_with_sweep, math_axes_box, mixed_text, two_column_frame,
+    fit_stem, integral_area_with_sweep, math_axes_box, mixed_text, two_column_frame,
 )
 
 
@@ -19,15 +19,15 @@ class IntegralAreaExample(AuthoredScene):
 
         self.start_cue(
             "geo_01",
-            "同学们，求平面图形面积一定要先画草图定清上下边界。来看题目：求 y=x^2 与 y=x 围成图形的面积 S。",
+            "同学们，这道面积题可以借助草图确定上下边界。来看题目：求 y=x^2 与 y=x 围成图形的面积 S。",
             "",
             tts_text="同学们，求平面图形面积一定要先画草图定清上下边界。来看题目：求 y 等于 x 平方与 y 等于 x 围成图形的面积 S。",
         )
         self.play(FadeIn(stem), run_time=min(0.65, max(0.1, self.cue_time_left() * 0.45)))
         self.end_cue("geo_01")
 
-        stem_top = stem.copy().scale(0.82)
-        stem_top.move_to([max(bounds["stem_left_x"] + stem_top.width / 2.0, min(0.0, bounds["stem_right_x"] - stem_top.width / 2.0)), min(3.55, bounds["stem_top_y"]) - stem_top.height / 2.0, 0.0])
+        stem_top = stem.copy()
+        fit_stem(stem_top, bounds)
 
         axes, axes_grp = math_axes_box([0, 1.35, 0.5], [0, 1.35, 0.5], x_length=4.4, y_length=3.3)
         area_grp = integral_area_with_sweep(
@@ -36,10 +36,11 @@ class IntegralAreaExample(AuthoredScene):
         )
         diagram = VGroup(axes_grp, area_grp)
 
-        s1 = MathTex(r"x^2 = x \Longrightarrow x_1 = 0,\; x_2 = 1", color=INK_BLACK).scale(0.70)
-        s2 = MathTex(r"S = \int_0^1 (x - x^2)\,\mathrm{d}x", color=INK_BLACK).scale(0.70)
-        s3 = MathTex(r"= \left[\frac{1}{2}x^2 - \frac{1}{3}x^3\right]_0^1 = \frac{1}{6}", color=INK_BLACK).scale(0.70)
+        s1 = MathTex(r"x^2 = x \Longrightarrow x_1 = 0,\; x_2 = 1", color=INK_BLACK, font_size=30)
+        s2 = MathTex("S", "=", r"\int_0^1 (x - x^2)\,\mathrm{d}x", color=INK_BLACK, font_size=30)
+        s3 = MathTex("=", r"\left[\frac{1}{2}x^2 - \frac{1}{3}x^3\right]_0^1 = \frac{1}{6}", color=INK_BLACK, font_size=30)
         work = VGroup(s1, s2, s3).arrange(DOWN, aligned_edge=LEFT, buff=0.34)
+        s3.shift((s2[1].get_x()-s3[0].get_x())*RIGHT)
         two_column_frame(
             diagram, work,
             top_y=stem_top.get_bottom()[1] - 0.38,
@@ -62,9 +63,9 @@ class IntegralAreaExample(AuthoredScene):
 
         self.start_cue(
             "geo_03",
-            "看图一目了然：在区间 (0, 1) 上直线 y=x 压在抛物线 y=x^2 上方。所以用上曲线减下曲线从 0 积到 1。",
+            "在零到一之间，x 大于 x 平方，因此直线位于抛物线上方。用上曲线减下曲线，从零积到一。",
             "",
-            tts_text="看图一目了然：在区间 0 到 1 上直线 y 等于 x 压在抛物线 y 等于 x 平方上方。所以用上曲线减下曲线从 0 积到 1。",
+            tts_text="在零到一之间，x 大于 x 平方，因此直线位于抛物线上方。用上曲线减下曲线，从零积到一。",
         )
         self.play(FadeIn(area_grp[0]), Create(area_grp[3]), Write(s2), run_time=min(0.85, max(0.1, self.cue_time_left() * 0.50)))
         self.end_cue("geo_03")

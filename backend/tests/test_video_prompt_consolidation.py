@@ -96,3 +96,21 @@ def test_research07_dynamics_views_state_and_static_boundary():
     assert "不重复绘制已建立的图" in bundle.entry("examples/technical/C10_scene_restore.md")
     assert "不恢复无用历史对象" in bundle.entry("examples/technical/C10_scene_restore.md")
     assert "仅调整具体技术错误及其必要依赖" in bundle.entry("manim_repair.md")
+
+
+def test_research07_review_keeps_hard_rules_consistent():
+    opening = bundle.entry("shared/02_opening_reading.md")
+    layout = bundle.entry("shared/09_layout_transition.md")
+    visual = bundle.entry("shared/08_math_visualization.md")
+    summary = bundle.entry("shared/12_summary.md")
+    assert "公共规范高于参考示例" in bundle.entry("shared/01_teacher_role.md")
+    assert "开场按公共完整题干布局规则展示" in opening
+    assert "完整题干、全部条件、选项和小问在本题讲解全程保留" in layout
+    assert "切幕不能解决题干自身过高的问题" in layout
+    assert "原题附图若是唯一条件载体，不得整体隐藏" in visual
+    assert "保持完整原题和全部选项/小问" in summary
+    assert "非题干对象" in bundle.entry("examples/teaching/B13_erase.md")
+    graph = bundle.entry("examples/complete/A03_graph.md")
+    assert "fit_stem(stem_top, bounds)" in graph
+    assert ".scale(0.70)" not in graph
+    assert "x 大于 x 平方" in graph

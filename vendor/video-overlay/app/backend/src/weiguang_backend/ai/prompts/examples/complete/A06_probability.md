@@ -60,8 +60,8 @@ class ProbMcqExample(AuthoredScene):
             body_size=21,
             pad_y=0.16,
         )
-        calc1 = MathTex(r"D(X) = \sigma^2 = 4", color=INK_BLACK).scale(0.72)
-        calc2 = MathTex(r"D(2X - 3) = 2^2 D(X) = 4 \times 4 = 16", color=INK_BLACK).scale(0.72)
+        calc1 = MathTex(r"D(X) = \sigma^2 = 4", color=INK_BLACK, font_size=32)
+        calc2 = MathTex(r"D(2X - 3) = 2^2 D(X) = 4 \times 4 = 16", color=INK_BLACK, font_size=32)
         work = VGroup(theory, calc1, calc2).arrange(DOWN, aligned_edge=LEFT, buff=0.34)
         work.next_to(stem_top, DOWN, buff=0.40).set_x(0.0)
         warn_tip.next_to(work, DOWN, buff=0.28).set_x(0.0)
