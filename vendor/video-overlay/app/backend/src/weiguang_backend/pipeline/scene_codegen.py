@@ -24,6 +24,7 @@ from .source_assets import LessonSource
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "ai" / "prompts"
 PROMPT_FILE = PROMPTS_DIR / "manim_teacher.md"
 from . import prompt_bundle
+from .cue_normalization import normalize_cue_blocks
 SHARED_PROMPT_FILES = tuple(prompt_bundle.SHARED)
 
 
@@ -100,6 +101,7 @@ def generate_scene_sources(*, source: LessonSource, client, output_dir: Path,
     if log:
         log("生成", "生成完毕")
 
+    blocks = normalize_cue_blocks(blocks, log=log)
     # 先存草稿：校验没过时，修复轮次仍能看到原代码，而不是从零重写。
     draft = Path(output_dir) / "draft"
     draft.mkdir(parents=True, exist_ok=True)
