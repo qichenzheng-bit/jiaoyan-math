@@ -188,12 +188,13 @@ def detail(ident: str, db: Session = Depends(get_db)):
     return result
 
 @router.post("/projects/{ident}/{action}", dependencies=write)
-def produce(ident: str, action: Literal["generate","render"], body: InferenceOptions|None=None, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def produce(ident: str, action: Literal["generate","regenerate","render"], body: InferenceOptions|None=None, db: Session = Depends(get_db), user: User = Depends(current_user)):
     row = row_for(db, ident)
     if row.work_id:
         raise HTTPException(409, "审核归档的视频不可修改")
     rid=remote(row)
-    if action=="generate":
+    if action in ("generate","regenerate"):
+        fresh_generation=action=="regenerate"
         with production_model_lock:
             from app.core.ai_preferences import video_supplement
             source_data=getattr(row,"source_snapshot",None) or {}
@@ -216,20 +217,26 @@ def produce(ident: str, action: Literal["generate","render"], body: InferenceOpt
                 require_knowledge_capability()
                 context.update(business_type="knowledge", teaching_type=row.source_snapshot["teaching_type"])
             figure_ids=(getattr(row,"source_snapshot",None) or {}).get("figure_ids") or []
-            if supplement["text"] or context or figure_ids:
+            if fresh_generation or supplement["text"] or context or figure_ids:
                 try:
                     supported=engine.call("GET","/jiaoyan/prompt-capability")
                 except HTTPException as e:
+                    if e.status_code in (404,405) and fresh_generation:
+                        raise HTTPException(503,"视频引擎尚未支持使用最新提示词重新生成，请先更新引擎") from None
                     if e.status_code in (404,405) and not supplement["text"] and not figure_ids:supported={}
                     elif e.status_code in (404,405):raise HTTPException(503,"视频提示词适配器尚未升级；已保存配置，未提交生成任务") from None
                     else:raise
+                if fresh_generation and (not isinstance(supported,dict) or supported.get("fresh_generation") is not True or not supported.get("supported") or supported.get("snapshot")!="job"):
+                    raise HTTPException(503,"视频引擎尚未支持使用最新提示词重新生成，请先更新引擎")
                 if supplement["text"] and (not supported.get("supported") or supported.get("snapshot")!="job"):raise HTTPException(503,"视频引擎不支持按任务固定提示词，请升级适配器")
                 if "resolved_supplements" in supplement and not supported.get("resolved_supplements"):
                     supplement.pop("resolved_supplements")
                 if not supported.get("source_context"):context={}
                 if figure_ids and not supported.get("reference_figures"):raise HTTPException(503,"视频引擎尚不支持参考题图")
             prepare_model(db,body.effort if body else None,body.model if body else None)
-            if supplement["text"] or context or figure_ids:
+            # Regeneration is a new generate job, never a retry or a render of existing code.
+            # Even without a supplement, require the snapshot-aware generation route.
+            if fresh_generation or supplement["text"] or context or figure_ids:
                 payload={**supplement, **({"source_context":context} if context else {})}
                 if figure_ids:payload["figures"]=video_figures.payload(db,figure_ids)
                 return engine.call("POST",f"/jiaoyan/lessons/{rid}/generate",payload)

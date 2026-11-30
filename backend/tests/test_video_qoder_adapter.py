@@ -91,7 +91,8 @@ def test_prompt_route_requires_token_and_preserves_task_context(monkeypatch):
         assert response.status_code==202,response.text
         assert seen==[("test",body)]
         assert adapter._job_prompt.get() is None
-        assert client.get("/api/v1/jiaoyan/prompt-capability",headers={"X-API-Key":"test-only"}).json()["snapshot"]=="job"
+        capability=client.get("/api/v1/jiaoyan/prompt-capability",headers={"X-API-Key":"test-only"}).json()
+        assert capability["snapshot"]=="job" and capability["fresh_generation"] is True
 
 
 def test_disconnected_worker_does_not_loop_or_restart_model(monkeypatch):
@@ -158,3 +159,43 @@ def test_credit_attribution_uses_business_job(monkeypatch, kind, credit_kind):
     assert adapter.chat_cli("qoder_cli", "", "Auto", prompt="test")["status"] == "ok"
     assert calls[0]["credit_group"] == "video-job-123"
     assert calls[0]["credit_kind"] == credit_kind
+
+
+def test_every_generate_job_captures_current_rules_again(monkeypatch):
+    from types import SimpleNamespace
+    import json
+    modules={}
+    for name in ("weiguang_backend.core","weiguang_backend.core.models",
+                 "weiguang_backend.pipeline","weiguang_backend.pipeline.prompt_bundle",
+                 "weiguang_backend.pipeline.source_assets"):
+        module=ModuleType(name)
+        module.__path__=[]
+        monkeypatch.setitem(sys.modules,name,module)
+        modules[name]=module
+    models=modules["weiguang_backend.core.models"]
+    models.ClientSetting=SimpleNamespace
+    pipeline=modules["weiguang_backend.pipeline"]
+    pipeline.prompt_bundle=modules["weiguang_backend.pipeline.prompt_bundle"]
+    source=modules["weiguang_backend.pipeline.source_assets"]
+    source.lesson_question_meta=lambda lesson: {}
+    source.prepare_lesson_source=lambda problem,solution,answer,meta: SimpleNamespace(
+        problem=problem,reference_solution=solution,question_meta=meta,prompt_payload=lambda fps:"题源")
+    source.knowledge_envelope=lambda solution:None
+    current={"system":"old rules"}
+    pipeline.prompt_bundle.capture_rules=lambda *args:dict(current)
+    saved=[]
+    db=SimpleNamespace(add=saved.append,commit=lambda:None,refresh=lambda job:None)
+    lesson=SimpleNamespace(problem="same problem",reference_solution="same solution",answer="same answer",latest_video="old.mp4")
+    jobs=[]
+    def enqueue(db,lesson,kind,commit):
+        assert kind=="generate" and commit is False
+        job=SimpleNamespace(id=f"job-{len(jobs)+1}")
+        jobs.append(job)
+        return job
+    wrapped=adapter.capture_job_add(enqueue)
+    wrapped(db,lesson,"generate")
+    current["system"]="new rules"
+    wrapped(db,lesson,"generate")
+    assert [r.key for r in saved]==["jiaoyan:video:prompt:job-1","jiaoyan:video:prompt:job-2"]
+    assert [json.loads(r.value)["rules"]["system"] for r in saved]==["old rules","new rules"]
+    assert lesson.latest_video=="old.mp4"

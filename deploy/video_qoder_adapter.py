@@ -91,6 +91,8 @@ def capture_job_add(original, root=None):
         snapshot['kind']=kind
         figures=snapshot.pop('figures',None)
         if kind=='generate':
+            # Every explicit generation, including regeneration of a ready lesson,
+            # reads the currently installed rules. Never inherit a prior job snapshot.
             meta=lesson_question_meta(lesson)
             if snapshot.get('source_context'):meta['source_context']=snapshot['source_context']
             source=prepare_lesson_source(lesson.problem,lesson.reference_solution,lesson.answer or '',meta=meta)
@@ -367,7 +369,7 @@ def add_prompt_routes(router, root=None):
     @router.get('/jiaoyan/prompt-capability')
     def prompt_capability(request:Request):
         authorize(request)
-        return {'supported':True,'max_bytes':PROMPT_LIMIT,'snapshot':'job','source_context':_source_context_ready(),'reference_figures':_reference_figures_ready(),'knowledge_video_schema':_knowledge_schema(),'resolved_supplements':True}
+        return {'supported':True,'max_bytes':PROMPT_LIMIT,'snapshot':'job','fresh_generation':True,'source_context':_source_context_ready(),'reference_figures':_reference_figures_ready(),'knowledge_video_schema':_knowledge_schema(),'resolved_supplements':True}
 
     @router.post('/jiaoyan/lessons/{id}/generate',status_code=202)
     def generate_with_supplement(id:str,body:Supplement,request:Request):

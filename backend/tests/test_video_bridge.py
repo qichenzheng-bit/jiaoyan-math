@@ -95,3 +95,48 @@ def test_generation_follows_actual_render(monkeypatch):
     monkeypatch.setattr(video.engine,"call",lambda method,path:jobs if path.startswith("/jobs?") else next(j for j in jobs if path.endswith(j["id"])))
     job=video.followup_render("local",{"created_at":"2026-11-27T10:00:00","expected_revision":3},None)
     assert job["id"]=="b"*32 and job["status"]=="running"
+
+
+@pytest.mark.parametrize("with_supplement", [False, True])
+def test_regenerate_uses_fresh_snapshot_route_even_without_supplement(monkeypatch, with_supplement):
+    from app.api import video
+    row=SimpleNamespace(engine_id="a"*32,work_id=None,source_snapshot={})
+    monkeypatch.setattr(video,"row_for",lambda db,ident:row)
+    models=[]
+    monkeypatch.setattr(video,"prepare_model",lambda db,effort,model:models.append((effort,model)))
+    calls=[]
+    def call(method,path,body=None):
+        calls.append((method,path,body))
+        if method=="GET":
+            assert path=="/jiaoyan/prompt-capability"
+            return {"supported":True,"snapshot":"job","fresh_generation":True}
+        assert path==f"/jiaoyan/lessons/{row.engine_id}/generate"
+        return {"id":"new-job","kind":"generate","status":"queued"}
+    monkeypatch.setattr(video.engine,"call",call)
+    result=video.produce("local","regenerate",video.InferenceOptions(model="Fast",effort="high",teaching_supplement="思路" if with_supplement else ""),None,None)
+    assert result["id"]=="new-job"
+    assert models==[("high","Fast")]
+    assert [c[0] for c in calls]==["GET","POST"]
+    assert calls[-1][2]["revision"]==0
+    assert ("思路" in calls[-1][2]["text"])==with_supplement
+
+def test_regenerate_never_falls_back_to_legacy_route_or_modifies_approved(monkeypatch):
+    from app.api import video
+    row=SimpleNamespace(engine_id="a"*32,work_id=None,source_snapshot={})
+    monkeypatch.setattr(video,"row_for",lambda db,ident:row)
+    monkeypatch.setattr(video,"prepare_model",lambda *args: pytest.fail("model must not be selected"))
+    for capability in ({"supported":True,"snapshot":"job"}, None):
+        def call(method,path,body=None):
+            assert method=="GET" and path=="/jiaoyan/prompt-capability"
+            if capability is None:
+                raise HTTPException(404,"legacy")
+            return capability
+        monkeypatch.setattr(video.engine,"call",call)
+        with pytest.raises(HTTPException) as exc:
+            video.produce("local","regenerate",None,None,None)
+        assert exc.value.status_code==503
+    row.work_id="approved"
+    monkeypatch.setattr(video.engine,"call",lambda *args:pytest.fail("approved work must not be modified"))
+    with pytest.raises(HTTPException) as exc:
+        video.produce("local","regenerate",None,None,None)
+    assert exc.value.status_code==409
