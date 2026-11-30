@@ -35,7 +35,6 @@ from .scene_repair_support import (
 )
 from .source_assets import LessonSource
 from .prompt_bundle import repair_system
-from .cue_normalization import normalize_cue_blocks
 from .scene_output import scene_file_names
 
 
@@ -151,7 +150,6 @@ def generate_with_repair(*, source: LessonSource, client, output_dir: Path,
             if log:
                 log("校验", f"第 {round_index} 轮失败：{feedback}")
             continue
-        merged = normalize_cue_blocks(merged, log=log)
         merged = [(name, code) for name, (_, code) in zip(scene_file_names(merged), merged)]
         # Persist the actual candidate before validation. A failing candidate is
         # still the basis of the following targeted repair, never the first draft.

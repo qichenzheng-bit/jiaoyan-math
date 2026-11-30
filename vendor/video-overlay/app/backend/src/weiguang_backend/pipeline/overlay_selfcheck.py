@@ -105,7 +105,7 @@ from animation_engine.code.authored_scene import AuthoredScene
 class SmokeLesson(AuthoredScene):
     def construct(self):
         self.camera.background_color = WHITE
-        self.start_cue("smoke_01", "这是一条静态接口测试口播。", "", caption_math="", tts_text="这是一条静态接口测试口播。", caption_text="")
+        self.start_cue("smoke_01", "这是一条静态接口测试口播。", "", tts_text="这是一条静态接口测试口播。")
         self.play(Write(Text("静态测试", color=BLACK)), run_time=min(0.4, self.cue_time_left()*0.4))
         self.end_cue("smoke_01")
 '''
@@ -132,8 +132,7 @@ class SmokeLesson(AuthoredScene):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)
             generated=generate_scene_sources(source=source,client=Fixture(),output_dir=folder,fps=60)
-            assert "caption_math=" not in generated.sources["scene_01"]
-            assert "caption_text=" not in generated.sources["scene_01"]
+            assert generated.sources["scene_01"].strip().endswith(source_code.strip())
             contract=build_contract(generated,question=source.problem,fps=60,extra_meta={"source_sha256":source.source_sha256})
             assert not validate_contract(contract)
             assert actual_knowledge_type(source,folder/"scenes")==("without_proof" if expected=="auto" else expected)

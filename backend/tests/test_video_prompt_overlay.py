@@ -434,39 +434,6 @@ def test_runtime_diagnostic_preserves_error_code_and_traceback(tmp_path):
     assert len(result) <= 12000
 
 
-def test_cue_parameter_normalization_preserves_math_and_other_source():
-    spec = importlib.util.spec_from_file_location("cue_normalization", OVERLAY / "pipeline/cue_normalization.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    original = r'''class Example(AuthoredScene):
-    def construct(self):
-        self.start_cue("s1_read", "现在看题。", "", caption_math="", tts_text="", caption_text="")
-        self.end_cue("s1_read")
-        self.start_cue("s2", "公式不变。", caption_math="", pause_before_seconds=0.4)
-        self.end_cue("s2")
-        self.start_cue("s3", "下一步。")
-        self.end_cue("s3")
-        self.start_cue("s4", "公式是 x。", "", caption_math=r"x^2", tts_text="公式是 x。")
-        self.end_cue("s4")
-        self.add(MathTex(r"\frac{1}{x}"))
-'''
-    fixed, count = mod.normalize_cue_source(original)
-    assert count == 4
-    calls = [n for n in ast.walk(ast.parse(fixed))
-             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-             and n.func.attr == "start_cue"]
-    assert [len(c.args) for c in calls] == [3, 3, 3, 3]
-    assert [c.args[2].value for c in calls] == ["", "", "", "x^2"]
-    assert not calls[0].keywords
-    assert calls[1].keywords[0].arg == "pause_before_seconds"
-    assert calls[3].keywords[0].arg == "tts_text"
-    assert r'self.add(MathTex(r"\frac{1}{x}"))' in fixed
-    assert mod.normalize_cue_source(fixed) == (fixed, 0)
-    for bad in ('"x", caption_math="y"', '"", caption_math=formula', '"", unexpected=1'):
-        code = 'class C(AuthoredScene):\n    def construct(self):\n        self.start_cue("x", "说明", '+bad+')\n'
-        assert mod.normalize_cue_source(code) == (code, 0)
-
-
 def test_static_repair_targets_and_latest_draft(tmp_path):
     import re
     path = OVERLAY / "pipeline/scene_repair_support.py"
@@ -507,31 +474,6 @@ def test_narrow_static_repair_has_real_cue_contract():
         assert "禁止额外公式行" in rules[key]
 
 
-def test_board_helper_repairs_are_narrow_and_preserve_other_animations():
-    spec = importlib.util.spec_from_file_location("cue_normalization", OVERLAY / "pipeline/cue_normalization.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    original = '''from animation_engine.code.board_kit import math_axes_box as axes_box, highlight_clause
-class Example(AuthoredScene):
-    def construct(self):
-        axes, group = axes_box([-1, 1], [-2, 2], width=4, height=3)
-        self.play(highlight_clause(self, group))
-        self.play(highlight_clause(self, group), run_time=1)
-        self.play(FadeIn(group))
-'''
-    fixed, count = mod.normalize_board_helper_source(original)
-    assert count == 2
-    assert "x_length=4, y_length=3" in fixed
-    assert "\n        highlight_clause(self, group)\n" in fixed
-    assert "self.play(highlight_clause(self, group), run_time=1)" in fixed
-    assert "self.play(FadeIn(group))" in fixed
-    assert mod.normalize_board_helper_source(fixed) == (fixed, 0)
-    conflicting = original.replace("width=4, height=3", "width=4, x_length=5, height=3")
-    fixed, count = mod.normalize_board_helper_source(conflicting)
-    assert count == 1
-    assert "width=4, x_length=5, height=3" in fixed
-
-
 def test_supplementary_caption_uses_horizontal_layout():
     path = ROOT / "vendor/video-overlay/app/animation_engine/src/animation_engine/speech/spoken_captions.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -555,32 +497,6 @@ def test_public_render_diagnostic_has_actual_location_but_no_private_data():
     assert "secret" not in msg and "/private" not in msg
 
 
-def test_simple_fraction_normalization_does_not_guess_math():
-    import importlib.util
-    spec=importlib.util.spec_from_file_location("fraction_norm", OVERLAY/"pipeline/cue_normalization.py")
-    mod=importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    source=r'''from manim import *
-class Demo(AuthoredScene):
-    def construct(self):
-        a=MathTex(r"\ln(x/2026)")
-        b=MathTex("1/6")
-        c=MathTex("a/b/c")
-        d=MathTex("x^2/3")
-        e=MathTex("2x/3")
-        f=Text("x/2026")
-        g=mixed_text(("m","(t/2)"))
-'''
-    fixed,count=mod.normalize_simple_fraction_source(source)
-    assert count==3
-    values=[n.value for n in ast.walk(ast.parse(fixed)) if isinstance(n,ast.Constant) and isinstance(n.value,str)]
-    assert r"\ln(\frac{x}{2026})" in values
-    assert r"\frac{1}{6}" in values
-    assert r"(\frac{t}{2})" in values
-    for untouched in ("a/b/c","x^2/3","2x/3","x/2026"):
-        assert untouched in values
-    assert mod.normalize_simple_fraction_source(fixed)==(fixed,0)
-
 def test_video_repair_call_budget_is_shared():
     root=OVERLAY/"pipeline"
     assert "MAX_ROUNDS = 2" in (root/"scene_repair_support.py").read_text()
@@ -588,3 +504,15 @@ def test_video_repair_call_budget_is_shared():
     text=(OVERLAY/"services/stages/render.py").read_text()
     assert 'len(generation_attempts) >= 2' in text
     assert "RUNTIME_REPAIR_BUDGET_EXHAUSTED" in text
+
+
+def test_model_scene_sources_are_not_automatically_rewritten():
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("legacy_normalization", OVERLAY/"pipeline/cue_normalization.py")
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    original=[("scene_01", 'self.start_cue("c","说明","",caption_math="")\nMathTex("1/6")')]
+    assert mod.normalize_cue_blocks(original)==original
+    for name in ("scene_codegen","scene_repair","runtime_render_repair"):
+        assert "normalize_cue_blocks" not in (OVERLAY/"pipeline"/(name+".py")).read_text()
+    assert "程序不自动改写公式" in bundle.entry("shared/13_manim_technical.md")

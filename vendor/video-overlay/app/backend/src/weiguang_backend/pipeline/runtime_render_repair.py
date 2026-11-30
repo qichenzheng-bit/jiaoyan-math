@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import re
 import logging
-from .cue_normalization import normalize_cue_blocks
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable
@@ -245,7 +244,7 @@ def repair_rendered_lesson(
             ),
             timeout=1800, images=list(images) or None,
         )
-        blocks = normalize_cue_blocks(extract_blocks(response.text), log=log)
+        blocks = extract_blocks(response.text)
         if not blocks:
             feedback = "RUNTIME_REPAIR_NO_CODE"
             if log: log("运行修复", f"第 {round_index} 轮未通过：{public_render_diagnostic(feedback)}")
