@@ -208,7 +208,7 @@ def test_deduplicated_teaching_rules_keep_core_requirements():
                     continue
                 prompt = variant[key]
                 for phrase in (
-                    "正式计算或证明前进行思维引导",
+                    "正式计算或证明之前进行思维引导",
                     "每个小问正式求解前必须有针对当前设问的思维引导",
                     "在执行前说明为什么这样做、如何想到以及具体构造依据",
                     "首次实际使用前或使用处引入",
