@@ -338,11 +338,13 @@ def _caption_frame(kind: str, display: str, cfg: dict, *, math: str = ""):
         else:
             glyph = objects[0]
     if math and kind != "math":
-        # 中文始终与声音对应，数学字幕作为第二行，不再替代中文。
-        math_glyph = MathTex(math, color=math_ink).scale(.48 * scale)
-        if math_glyph.width > 11.9:
-            math_glyph.scale(11.9 / math_glyph.width)
-        glyph = VGroup(glyph, math_glyph).arrange(DOWN, buff=.12 * scale)
+        # Legacy supplementary formulas remain visible, but never occupy a
+        # separate subtitle row. Do not repeat an already visible exact formula.
+        math_key = "".join(math.split())
+        if not any(k == "math" and "".join(tex.split()) == math_key
+                   for k, tex in split_mixed_caption(display)):
+            math_glyph = MathTex(math, color=math_ink).scale(_BASE_MATH_SCALE * scale)
+            glyph = VGroup(glyph, math_glyph).arrange(RIGHT, buff=.08 * scale)
     plate_height = .62 * scale
     if kind == "math":
         if glyph.width > 12.6:
@@ -374,7 +376,7 @@ def _caption_frame(kind: str, display: str, cfg: dict, *, math: str = ""):
     # Offsets are independent of scene code and are in source pixels.
     # Anchor bottom edge steadily so tall vertical fractions expand smoothly upward instead of bouncing.
     desired_center = -3.90 + plate_height / 2 + cfg["vertical_offset_px"] / PX_PER_UNIT
-    # Keep large fractions and two-line formula captions fully
+    # Keep large fractions and legacy standalone math captions fully
     # inside the configured subtitle strip; never crop glyphs.
     band_top_y = 4.0 - CAPTION_BAND_TOP / PX_PER_UNIT
     center = min(band_top_y - 0.05 - plate_height / 2,
