@@ -12,7 +12,7 @@ import ComposerInference from '../components/ComposerInference'
 import {getModelCatalog,modelChoice,rememberModelChoice} from '../components/modelCatalog'
 import {validModelChoice,type ModelCatalog,type ModelPreferences} from '../components/ReasoningEffort'
 import {confirmAction} from '../components/WorkspaceConfirm'
-import {AttachmentDialog,AttachmentMenu,AttachmentStrip,ResourceAttachmentPicker} from '../components/ComposerAttachments'
+import {AttachmentDialog,AttachmentMenu,AttachmentStrip,ResourceAttachmentPicker,type AttachmentItem} from '../components/ComposerAttachments'
 import {OriginalPicker} from '../components/OriginalPicker'
 type AgentPlan={action:'recognize'|'open_batch'|'organize'|'review'|'attach'|'clarify';file_id?:string;file_name?:string;batch_id?:string;job_id?:string;start?:number;end?:number;unit?:string;focus?:string;goal?:'recognition'|'review'|'document';match_fields?:string[];explanation:string;note?:string;references?:{id:string;name:string}[]}
 type WorkflowProgress={stage:string;detail:string;goal?:string;material_id?:string;batch_id?:string;job_id?:string;document_id?:string;recognized?:number;total?:number;verified?:boolean;image_unit?:number;image_total?:number;image_completed?:number;image_review?:number;image_current?:number|null;reviewed?:number;item_count?:number;references?:{id:string;name:string;ready:boolean;available:boolean}[]}
@@ -69,6 +69,10 @@ export default function PersistentWork({id}:{id:string}){
  useEffect(()=>{const update=(e:Event)=>{const v=(e as CustomEvent<{kind:string;id:string;title:string}>).detail;if(v?.kind==='workspace'&&v.id===id)setWork(w=>w?{...w,title:v.title}:w)};window.addEventListener('wg-work-title-updated',update);return()=>window.removeEventListener('wg-work-title-updated',update)},[id])
  useEffect(()=>{const open=()=>setManualOpen(true);window.addEventListener('wg-work-material-open',open);return()=>window.removeEventListener('wg-work-material-open',open)},[])
  const [processing,setProcessing]=useState(false)
+ const [pendingAttachments,setPendingAttachments]=useState<AttachmentItem[]>([]),[uploadPreview,setUploadPreview]=useState<AttachmentItem[]>([])
+ const attachmentSerial=useRef(0)
+ const hasPendingAttachments=pendingAttachments.length>0
+ const canCompose=Boolean(command.trim()||hasPendingAttachments)
  const pauseBatch=useRef(false),materialSheet=useRef<HTMLDialogElement>(null)
  const [rawEditing,setRawEditing]=useState(false)
  useEffect(()=>{if(phone&&manualOpen&&materialSheet.current&&!materialSheet.current.open)materialSheet.current.showModal()},[phone,manualOpen])
@@ -114,9 +118,31 @@ export default function PersistentWork({id}:{id:string}){
    await process(result)
  }
  async function createBatch(){if(!activeMaterial)return;if(text!==baseline&&!await confirmAction('当前原文修改尚未确认，继续？'))return;await act(async()=>{const b=await api<Batch>(base(id)+'/materials/'+activeMaterial.id+'/batches',{method:'POST',body:JSON.stringify({start,end})});await process(b)})}
- async function add(files:FileList|null){if(!files?.length)return;if(files.length>20){setError('每次最多上传20份文件，请分次添加。');return}const list=Array.from(files);await act(async()=>{const ids:string[]=[];let failure:unknown;try{for(const file of list){const r=await fetch('/api/files?name='+encodeURIComponent(file.name),{method:'POST',body:file,credentials:'same-origin'});if(!r.ok)throw Error(file.name+' 上传失败：'+r.status);ids.push((await r.json()).id)}}catch(e){failure=e}if(ids.length){const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids,image_sequence:ids.length>1&&list.slice(0,ids.length).every(file=>/\.(png|jpe?g|webp|gif)$/i.test(file.name))})});setWork(w);if(!phone)setManualOpen(true);const sequence=w.materials.find(m=>m.id===(w as Workspace & {sequence_material_id?:string}).sequence_material_id);if(sequence){setSelected(sequence.id);range(sequence)}else if(!selected&&w.materials.length){setSelected(w.materials[0].id);range(w.materials[0])}window.dispatchEvent(new Event('wg-recent-changed'))}if(failure)throw failure})}
- async function attachLibrary(ids:string[]){await act(async()=>{const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids})});setWork(w);if(!phone)setManualOpen(true);if(!selected){const m=w.materials.find(x=>ids.includes(x.file.id));if(m){setSelected(m.id);range(m)}}setPicker(false);setAdding(false)})}
- async function askAgent(){if(busy||!command.trim()||agent?.state==='running'&&!agent.auto||!validModelChoice(catalog,model,effort))return;if(!agent?.auto&&['ready','confirmed'].includes(agent?.state??'')&&!await confirmAction('上一计划尚未执行，发送新要求后原计划将成为历史记录。继续？'))return;nearBottom.current=true;setAgentError('');setPlans([]);setAdding(false);await act(async()=>{const r=await api<AgentRecord>(base(id)+'/agent',{method:'POST',body:JSON.stringify({instruction:command.trim(),model,effort,selected_id:selected||null,single_review:true})});setAgent(r);setCommand('');if(text===baseline)setManualOpen(false)})}
+ async function add(files:FileList|null){
+   if(!files?.length||inFlight.current)return
+   const list=Array.from(files)
+   if(list.length>20){setError('每次最多上传20份文件，请分次添加。');return}
+   if(list.some(f=>f.size>200*1024*1024)){setError('单文件不能超过200 MB');return}
+   const previews=list.map(file=>({key:'work-upload-'+(++attachmentSerial.current),name:file.name,media_type:file.type,file}))
+   setUploadPreview(previews)
+   try{await act(async()=>{
+     const ids:string[]=[];let failure:unknown
+     try{for(const file of list){const r=await fetch('/api/files?name='+encodeURIComponent(file.name),{method:'POST',body:file,credentials:'same-origin'});if(!r.ok)throw Error(file.name+' 上传失败：'+r.status);ids.push((await r.json()).id)}}catch(e){failure=e}
+     if(ids.length){
+       const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids,image_sequence:ids.length>1&&list.slice(0,ids.length).every(file=>/\.(png|jpe?g|webp|gif)$/i.test(file.name))})})
+       setWork(w)
+       setPendingAttachments(prev=>[...prev,...previews.slice(0,ids.length)])
+       const sequence=w.materials.find(m=>m.id===(w as Workspace & {sequence_material_id?:string}).sequence_material_id)
+       const next=sequence??w.materials.find(m=>m.file.id===ids[ids.length-1])
+       if(next&&text===baseline){setSelected(next.id);range(next)}
+       if(!phone)setManualOpen(true)
+       window.dispatchEvent(new Event('wg-recent-changed'))
+     }
+     if(failure)throw failure
+   })}finally{setUploadPreview([])}
+ }
+ async function attachLibrary(ids:string[]){await act(async()=>{const w=await api<Workspace>(base(id)+'/materials',{method:'POST',body:JSON.stringify({file_ids:ids})});setWork(w);const attached=w.materials.filter(m=>ids.includes(m.file.id)&&!m.file.archived);setPendingAttachments(prev=>[...prev,...attached.map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))].filter((a,i,all)=>all.findIndex(b=>b.key===a.key)===i));if(!phone)setManualOpen(true);if(attached.length&&text===baseline){setSelected(attached[0].id);range(attached[0])}setPicker(false);setAdding(false)})}
+ async function askAgent(){if(busy||!canCompose||agent?.state==='running'&&!agent.auto||!validModelChoice(catalog,model,effort))return;if(!agent?.auto&&['ready','confirmed'].includes(agent?.state??'')&&!await confirmAction('上一计划尚未执行，发送新要求后原计划将成为历史记录。继续？'))return;const instruction=command.trim()||('请读取本次新增资料（'+pendingAttachments.map(f=>f.name).join('、').slice(0,1600)+'），结合前文继续当前工作，不要重复处理已完成的内容。');nearBottom.current=true;setAgentError('');setPlans([]);setAdding(false);await act(async()=>{const r=await api<AgentRecord>(base(id)+'/agent',{method:'POST',body:JSON.stringify({instruction,model,effort,selected_id:selected||null,single_review:true})});setAgent(r);setCommand('');setPendingAttachments([]);if(text===baseline)setManualOpen(false)})}
  async function retryAgent(){if(!agent)return;await act(async()=>{setAgent(await api<AgentRecord>(base(id)+'/agent/retry',{method:'POST',body:JSON.stringify({plan_id:agent.id})}))})}
  async function cancelAgent(){if(!agent)return;await act(async()=>{setAgent(await api<AgentRecord>(base(id)+'/agent/cancel',{method:'POST',body:JSON.stringify({plan_id:agent.id})}))})}
  async function executeAgent(){if(!agent||!agent.plan)return;if(text!==baseline&&!await confirmAction('当前原文修改尚未确认，切换会丢失修改。继续？'))return;await act(async()=>{
@@ -155,12 +181,13 @@ export default function PersistentWork({id}:{id:string}){
  </div></div>
  {jump&&<button type="button" className="agent-jump" onClick={followLatest}>回到最新消息</button>}
  <form className="agent-composer" onSubmit={e=>{e.preventDefault();void askAgent()}}>
-  {phone?(!agent&&work.materials.some(m=>!m.file.archived))&&<details className="phone-material-summary"><summary><Icon name="files" size={17}/><span>已关联 {work.materials.filter(m=>!m.file.archived).length} 份资料</span><Icon name="chevron" size={15}/></summary><AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/></details>:<AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/>}
-  <textarea ref={composer} aria-label="继续识别指令" maxLength={2000} rows={phone?1:2} placeholder={agent?.state==='running'&&agent.auto?'追加要求，调整后续步骤…':'告诉 AI 要做什么…'} value={command} onChange={e=>{setCommand(e.target.value);setPlans([]);setPlanMore(false)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();if(!busy&&(agent?.state!=='running'||agent.auto)&&command.trim()&&validModelChoice(catalog,model,effort))void askAgent()}}}/>
+   {(pendingAttachments.length>0||uploadPreview.length>0)&&<div className="work-pending-attachments"><AttachmentStrip items={[...pendingAttachments,...uploadPreview.filter(f=>!pendingAttachments.some(p=>p.key===f.key))]}/>{uploadPreview.length>0&&<small role="status">正在上传新增资料…</small>}</div>}
+   {!pendingAttachments.length&&!uploadPreview.length&&(phone?(!agent&&work.materials.some(m=>!m.file.archived))&&<details className="phone-material-summary"><summary><Icon name="files" size={17}/><span>已关联 {work.materials.filter(m=>!m.file.archived).length} 份资料</span><Icon name="chevron" size={15}/></summary><AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/></details>:<AttachmentStrip items={work.materials.filter(m=>!m.file.archived).map(m=>({key:m.id,id:m.file.id,name:m.file.name,media_type:m.file.media_type}))}/>)}
+  <textarea ref={composer} aria-label="继续识别指令" maxLength={2000} rows={phone?1:2} placeholder={agent?.state==='running'&&agent.auto?'追加要求，调整后续步骤…':'告诉 AI 要做什么…'} value={command} onChange={e=>{setCommand(e.target.value);setPlans([]);setPlanMore(false)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();if(!busy&&(agent?.state!=='running'||agent.auto)&&canCompose&&validModelChoice(catalog,model,effort))void askAgent()}}}/>
   <div className="chat-compose-tools compact-tools agent-composer-tools"><input ref={upload} aria-label="选择上传资料" type="file" multiple hidden accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.tex,.md,.csv" onChange={e=>{void add(e.target.files);e.target.value=''}}/><button ref={plus} type="button" className="composer-plus" aria-label="添加资料" disabled={busy} aria-expanded={adding} onClick={()=>setAdding(v=>!v)}><Icon name="plus" size={23}/></button>
   {adding&&<AttachmentMenu anchor={plus.current} onClose={()=>setAdding(false)} onFiles={list=>void add(list)} onLibrary={()=>{setPicker(true);nearBottom.current=true}} onQuestions={()=>setResourcePicker("question")} onKnowledge={()=>setResourcePicker("knowledge")} disabled={busy}/>}
   <ComposerInference models={catalog?.models??[]} catalog={catalog} model={model} effort={effort} onModel={v=>{setModel(v);setEffort("default");rememberModelChoice("work",v,"default")}} onEffort={v=>{setEffort(v);rememberModelChoice("work",model,v)}} onCatalog={setCatalog} onOpen={()=>setAdding(false)} disabled={busy||agent?.state==="running"}/>
-  {phone&&agent?.state==='running'&&agent.auto&&!command.trim()?<button type="button" className="primary composer-send" aria-label="停止工作" disabled={busy} onClick={()=>void cancelAgent()}><Icon name="stop" size={21}/></button>:<button type="submit" className="primary composer-send" aria-label="发送给 AI" disabled={busy||!command.trim()||agent?.state==="running"&&!agent.auto||!validModelChoice(catalog,model,effort)}><Icon name={busy?'clock':'send-up'} size={21}/></button>}</div>
+  {phone&&agent?.state==='running'&&agent.auto&&!canCompose?<button type="button" className="primary composer-send" aria-label="停止工作" disabled={busy} onClick={()=>void cancelAgent()}><Icon name="stop" size={21}/></button>:<button type="submit" className="primary composer-send" aria-label="发送给 AI" disabled={busy||!canCompose||agent?.state==="running"&&!agent.auto||!validModelChoice(catalog,model,effort)}><Icon name={busy?'clock':'send-up'} size={21}/></button>}</div>
  </form>
  </div>
  {manualOpen&&(()=>{const panel=<section className="agent-manual">

@@ -991,6 +991,44 @@ with sync_playwright() as p:
                 preview.get_by_role("button",name="放大 PDF").click()
                 expect(preview.get_by_role("button",name="150%")).to_be_visible()
                 preview.get_by_role("button",name="关闭预览").click()
+                # A completed/existing work turn must not hide newly selected images.
+                import base64
+                png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b1sAAAAASUVORK5CYII=")
+                file_route="**/api/files?name=extra.png"
+                material_route="**/api/workspaces/agent-work-demo/materials"
+                agent_route="**/api/workspaces/agent-work-demo/agent"
+                def extra_file(route):
+                    route.fulfill(json={"id":"extra-file","name":"extra.png","media_type":"image/png"})
+                def extra_material(route):
+                    assert route.request.post_data_json["file_ids"]==["extra-file"]
+                    route.fulfill(json={"id":"agent-work-demo","title":"持续工作预览","materials":[{"id":"agent-material","file":{"id":"agent-pdf","name":"高等数学.pdf","media_type":"application/pdf"},"total_units":100,"verified_units":5,"next_unit":6,"batches":[]},{"id":"extra-material","file":{"id":"extra-file","name":"extra.png","media_type":"image/png"},"total_units":1,"verified_units":0,"next_unit":1,"batches":[]}]})
+                def extra_agent(route):
+                    if route.request.method!="POST":
+                        route.fallback()
+                        return
+                    assert route.request.post_data_json["selected_id"]=="extra-material"
+                    assert "extra.png" in route.request.post_data_json["instruction"]
+                    route.fulfill(json={"id":"extra-agent","instruction":route.request.post_data_json["instruction"],"model":"Auto","effort":"medium","state":"done","detail":"已完成"})
+                page.route(file_route,extra_file)
+                page.route(material_route,extra_material)
+                page.route(agent_route,extra_agent)
+                try:
+                    page.get_by_role("button",name="添加资料",exact=True).click()
+                    page.get_by_role("dialog",name="添加资料").locator('input[accept="image/*"][multiple]').set_input_files({"name":"extra.png","mimeType":"image/png","buffer":png})
+                    pending=page.locator(".agent-composer .work-pending-attachments")
+                    expect(pending.get_by_alt_text("extra.png")).to_be_visible()
+                    expect(page.get_by_label("继续识别指令")).to_have_value("")
+                    send=page.get_by_role("button",name="发送给 AI",exact=True)
+                    expect(send).to_be_enabled()
+                    with page.expect_request(lambda req:req.url.endswith("/agent") and req.method=="POST"):
+                        send.click()
+                    expect(pending).to_have_count(0)
+                finally:
+                    page.unroute(file_route,extra_file)
+                    page.unroute(material_route,extra_material)
+                    page.unroute(agent_route,extra_agent)
+                page.reload()
+                expect(page.get_by_label("实际工作进度")).to_contain_text("已识别 5/5")
             if GROUP=="mobile":
                 page.get_by_role("button",name="更多选项",exact=True).click()
                 page.get_by_role("button",name="查看资料与识别",exact=True).click()
