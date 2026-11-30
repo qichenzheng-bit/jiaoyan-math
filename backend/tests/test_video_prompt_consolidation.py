@@ -23,7 +23,7 @@ def test_common_knowledge_is_loaded_once_in_each_business():
             assert "生成前自查" not in prompt
             assert "恢复完整原题" in prompt if business == "question" else "恢复完整原题" not in prompt
             assert "静态校验" in prompt
-        assert len(rules["system"].encode("utf-8")) < 40000
+        bundle.ensure_budget(rules["system"], "题源")
 
 
 def test_generation_is_not_a_new_review_stage():
@@ -63,7 +63,7 @@ def test_research07_visual_decision_layers_and_drawing():
                          "原题静态附图可作完整底图", "间断区间分别绘制", "正确区分空心与实心端点",
                          "动态全过程也应避免碰撞", "不以特殊图形、有限采样或低维示意证明一般结论"):
                 assert rule in prompt
-        assert len(rules["system"].encode("utf-8")) < 40000
+        bundle.ensure_budget(rules["system"], "题源")
     assert "不跨越零点绘制" in bundle.entry("examples/teaching/B10_plot.md")
     assert "不重画坐标系与边界" in bundle.entry("examples/teaching/B12_integral_scan.md")
     assert "不从投影外观推出未证结论" in bundle.entry("examples/teaching/B19_spatial_projection.md")
@@ -90,7 +90,7 @@ def test_research07_dynamics_views_state_and_static_boundary():
                              "静态校验不能准确判定实际视觉碰撞", "不新增渲染前视觉审核",
                              "正式执行时按需使用的诊断"):
                     assert rule in prompt
-        assert len(rules["system"].encode("utf-8")) < 40000
+        bundle.ensure_budget(rules["system"], "题源")
     assert "不依赖未验证的相机接口" in bundle.entry("examples/technical/C11_native_plot.md")
     assert "不试渲染" in bundle.entry("examples/technical/C08_layout_watch.md")
     assert "不重复绘制已建立的图" in bundle.entry("examples/technical/C10_scene_restore.md")
@@ -149,7 +149,7 @@ def test_research08_speech_and_cue_rules():
                              "锚点结束不意味着清除板书或切换场景", "不新增时间控制协议"):
                     assert rule in prompt
                 assert "π→pi，" not in prompt
-        assert len(rules["system"].encode("utf-8")) < 40000
+        bundle.ensure_budget(rules["system"], "题源")
     sample = bundle.entry("examples/complete/A01_limit.md")
     assert "自然对数" not in sample
     assert 'tts_text="当 x 趋于零时，lawn' in sample
@@ -190,7 +190,7 @@ def test_research08_synchronization_and_static_contract():
                 for phrase in phrases:
                     assert phrase in prompt
                 assert "## 08.9" not in prompt
-        assert len(rules["system"].encode("utf-8")) < 40000
+        bundle.ensure_budget(rules["system"], "题源")
     assert "字幕" in bundle.entry("manim_repair.md")
     assert "不在 cue 外 play/wait" in bundle.entry("examples/technical/C03_timing.md")
     assert "不截断分式、上下标及适用条件" in bundle.entry("examples/technical/C09_speech.md")

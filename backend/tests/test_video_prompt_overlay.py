@@ -327,7 +327,6 @@ def test_final_prompt_budgets_and_scope_isolation():
         for variant in [base, *base.get("resolved_scopes", {}).values()]:
             for key in ("system", "repair_system", "editor_system"):
                 if key in variant:
-                    assert len(variant[key].encode("utf-8")) < 40000
                     bundle.ensure_budget(variant[key], "题源")
         meta = {"source_context": context, "tags": all_tags}
         selected = bundle.capture_rules(meta, "", "", "题源")
