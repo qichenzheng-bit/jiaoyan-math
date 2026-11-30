@@ -21,8 +21,14 @@ export function displayAnswer(value:string|null|undefined,type?:string){
 export function displaySolution(value:string|null|undefined){
  return fieldBody(value,'solution').replace(/^(?:#{1,4}\\s*)?(※\\s*)?(?:方法|解法)\\s*([一二三四五六七八九十\\d]+)\\s*[：:]?\\s*$/gm,(_,star,num)=>'解法'+num+(star?'（推荐解法）':''))
 }
+/** API-provided derived structures may normalize punctuation or whitespace in their legacy projection.
+ * A stored warning is never silently discarded. Local edits clear question_data before saving. */
+export function displayQuestionData(value:Value){
+ const exact=currentQuestionData(value.question_data,{content:value.content,answer:value.answer??'',solution:value.solution??''})
+ return exact??(value.question_data?.version===1&&value.question_data.legacy_digest&&!value.question_data.warnings?.length?value.question_data:undefined)
+}
 export function answerGroups(value:Value,answerOnly=false):Group[]{
- const answer=value.answer??'',solution=value.solution??'',data=currentQuestionData(value.question_data,{content:value.content,answer,solution})
+ const answer=value.answer??'',solution=value.solution??'',data=displayQuestionData(value)
  const sections=(a:string,s:string):Section[]=>[{field:'answer',content:displayAnswer(a,value.question_type)},...(!answerOnly?[{field:'solution' as const,content:displaySolution(s)}]:[])]
  if(data?.subquestions?.length){
   return data.subquestions.map(part=>({label:'第（'+part.number+'）问',question:part.content,sections:sections(part.answer,part.methods.filter(m=>m.body.trim()).map((m,i,all)=>(all.length>1?'解法'+(numerals[i]??String(i+1))+(m.name?'：'+m.name:'')+(i===(all.findIndex(x=>x.recommended)<0?0:all.findIndex(x=>x.recommended))?'（推荐解法）':'')+'\n':m.name?m.name+'\n':'')+fieldBody(m.body,'solution')).join('\n\n'))}))
@@ -40,6 +46,6 @@ export function AnswerSolutionView({value,answerOnly=false,collapsible=false,def
 
 /** Render the stem once, then each subquestion with only its own answer and methods. */
 export function QuestionAnswerView({value,collapsible=false,defaultExpanded=true,showMissing=false,showOrigin=false}:{value:Value;collapsible?:boolean;defaultExpanded?:boolean;showMissing?:boolean;showOrigin?:boolean}){
- const data=currentQuestionData(value.question_data,{content:value.content,answer:value.answer??'',solution:value.solution??''})
+ const data=displayQuestionData(value)
  return <><MathText content={data?.subquestions?.length?data.stem:value.content}/><AnswerSolutionView value={value} collapsible={collapsible} defaultExpanded={defaultExpanded} showMissing={showMissing} showOrigin={showOrigin} includeQuestions/></>
 }
