@@ -363,14 +363,16 @@ jobs:
   video-first-pass-smoke:
     # One explicit owner-requested paid smoke run, only on the matching trusted main push.
     needs: [deploy]
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[video-smoke-two]') && needs.deploy.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && github.run_attempt == 1 && (contains(github.event.head_commit.message, '[video-smoke-two]') || contains(github.event.head_commit.message, '[video-smoke-limit]')) && needs.deploy.result == 'success' }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 150
     concurrency:
       group: jiaoyan-production
       cancel-in-progress: false
     steps:
-      - name: Render two synthetic questions through the installed engine
+      - name: Render only explicitly selected synthetic questions
+        env:
+          SINGLE_LIMIT: ${{ contains(github.event.head_commit.message, '[video-smoke-limit]') }}
         run: |
           set -euo pipefail
           base="$HOME/jiaoyan-app"
@@ -379,7 +381,11 @@ jobs:
           set -a
           source "$base/config/app.env"
           set +a
-          python3 "$base/current/deploy/video-first-pass-smoke.py" --confirm-two-paid-tests
+          if [[ "$SINGLE_LIMIT" == "true" ]]; then
+            python3 "$base/current/deploy/video-first-pass-smoke.py" --confirm-one-paid-test limit-2026
+          else
+            python3 "$base/current/deploy/video-first-pass-smoke.py" --confirm-two-paid-tests
+          fi
 
   video-test-cleanup:
     # Explicitly requested cleanup of the two synthetic smoke fixtures only.

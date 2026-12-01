@@ -193,7 +193,7 @@ def case(item):
     return result
 
 
-def cleanup_test_lessons():
+def cleanup_test_lessons(cases=CASES):
     """Delete only the two fixed synthetic test fixtures, retaining Qoder ledger.
 
     The owner explicitly requested this cleanup. Refuse ambiguous matches,
@@ -202,7 +202,7 @@ def cleanup_test_lessons():
     targets=[]
     if api("GET","/jiaoyan/maintenance-state").get("active_jobs")!=0:
         raise RuntimeError("ENGINE_BUSY_CLEANUP_DEFERRED")
-    for label,problem,solution,answer in CASES:
+    for label,problem,solution,answer in cases:
         title="[渲染验收测试] "+label
         query={"q":title,"include_deleted":"true","limit":200}
         all_rows=api("GET","/lessons?"+urlencode(query))
@@ -245,8 +245,8 @@ def cleanup_test_lessons():
         if result.get("purged")!=[lid]:
             raise RuntimeError("TEST_FIXTURE_PURGE_NOT_CONFIRMED")
         print("TEST_CLEANUP_PURGED "+label,flush=True)
-    # Verify neither synthetic fixture remains in active or deleted lessons.
-    for label,_,_,_ in CASES:
+    # Verify only the requested synthetic fixtures are absent.
+    for label,_,_,_ in cases:
         title="[渲染验收测试] "+label
         rows=api("GET","/lessons?"+urlencode({"q":title,"include_deleted":"true","limit":200}))
         if not isinstance(rows,list) or any(r.get("title")==title for r in rows):
@@ -275,13 +275,15 @@ def main():
     parser=argparse.ArgumentParser()
     group=parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--confirm-two-paid-tests",action="store_true")
+    group.add_argument("--confirm-one-paid-test",choices=[c[0] for c in CASES])
     group.add_argument("--cleanup-only",action="store_true")
     args=parser.parse_args()
     if args.cleanup_only:
         cleanup_test_lessons()
         return
-    if not args.confirm_two_paid_tests:
-        raise SystemExit("Explicit two-test approval required")
+    selected = CASES if args.confirm_two_paid_tests else [c for c in CASES if c[0]==args.confirm_one_paid_test]
+    if not selected:
+        raise SystemExit("Explicit test approval required")
     verify_worker_for_retest()
     groups=api("GET","/ai/groups").get("groups",{})
     model=groups.get("other",{})
@@ -295,8 +297,8 @@ def main():
     # The preceding owner-authorized cleanup may already have removed the
     # old fixtures. Verify that before creating the two fresh test lessons.
     # Fail closed on ambiguity or linked user data, before any paid calls.
-    cleanup_test_lessons()
-    results=[case(c) for c in CASES]
+    cleanup_test_lessons(selected)
+    results=[case(c) for c in selected]
     print("FIRST_PASS_SUMMARY "+json.dumps({"tested":len(results),"rendered":sum(r["status"]=="rendered" for r in results),"first_pass":sum(r["first_pass"] for r in results)}),flush=True)
     if not all(r["first_pass"] for r in results):
         raise SystemExit(1)

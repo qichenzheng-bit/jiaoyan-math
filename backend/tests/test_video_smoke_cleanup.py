@@ -87,3 +87,26 @@ def test_worker_preflight_checks_live_version_before_paid_calls(monkeypatch):
     with pytest.raises(RuntimeError,match="QODER_WORKER_BUSY_NO_TEST_STARTED"):
         smoke.verify_worker_for_retest()
     assert all(method=="GET" for method,path in calls)
+
+
+def test_single_case_cleanup_preserves_successful_other_video(monkeypatch):
+    rows=fixtures()
+    calls=setup(monkeypatch,rows)
+    smoke.cleanup_test_lessons([smoke.CASES[0]])
+    assert set(rows)=={"2"*32,"a"*32}
+    assert sum(method=="DELETE" for method,_,_ in calls)==1
+    assert sum(path=="/trash/purge" for _,path,_ in calls)==1
+
+def test_single_case_main_only_runs_selected_fixture(monkeypatch):
+    import sys
+    seen=[]
+    monkeypatch.setattr(sys,"argv",["smoke","--confirm-one-paid-test","limit-2026"])
+    monkeypatch.setattr(smoke,"verify_worker_for_retest",lambda:None)
+    monkeypatch.setattr(smoke,"api",lambda *a,**k:{"groups":{"other":{"configured":True,"mode":"qoder_cli","timeout_seconds":1800,"model_id":"DeepSeek-V4-Pro","reasoning_effort":"high"}}})
+    monkeypatch.setattr(smoke,"cleanup_test_lessons",lambda cases:seen.append(("cleanup",[c[0] for c in cases])))
+    def run_case(item):
+        seen.append(("run",item[0]))
+        return {"status":"rendered","first_pass":True}
+    monkeypatch.setattr(smoke,"case",run_case)
+    smoke.main()
+    assert seen==[("cleanup",["limit-2026"]),("run","limit-2026")]
