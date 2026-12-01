@@ -253,6 +253,23 @@ def cleanup_test_lessons():
             raise RuntimeError("TEST_FIXTURE_STILL_PRESENT")
     print("TEST_CLEANUP_COMPLETE "+json.dumps({"purged":len(targets),"remaining":0,"credit_ledger_preserved":True}),flush=True)
 
+def verify_worker_for_retest():
+    """Verify the actual independently installed Worker before any paid call."""
+    from video_qoder_adapter import request
+    code, status = request("GET", "/status")
+    if code != 200 or not isinstance(status, dict):
+        raise RuntimeError("QODER_WORKER_STATUS_UNAVAILABLE")
+    version = status.get("worker_version")
+    timeout = status.get("video_timeout_max_seconds")
+    if type(version) is not int or version < 28 or timeout != 1800:
+        raise RuntimeError("QODER_WORKER_UPGRADE_NOT_VERIFIED")
+    if status.get("busy") or status.get("login", {}).get("state") in ("starting", "waiting"):
+        raise RuntimeError("QODER_WORKER_BUSY_NO_TEST_STARTED")
+    if not status.get("available") or not status.get("video_inference") or not status.get("credit_ledger"):
+        raise RuntimeError("QODER_WORKER_CAPABILITY_UNAVAILABLE")
+    print("VIDEO_WORKER_VERIFIED " + json.dumps({"worker_version":version,"video_timeout_max_seconds":timeout}),flush=True)
+
+
 def main():
     import argparse
     parser=argparse.ArgumentParser()
@@ -265,10 +282,13 @@ def main():
         return
     if not args.confirm_two_paid_tests:
         raise SystemExit("Explicit two-test approval required")
+    verify_worker_for_retest()
     groups=api("GET","/ai/groups").get("groups",{})
     model=groups.get("other",{})
     if not model.get("configured") or model.get("mode")!="qoder_cli":
         raise SystemExit("No configured Qoder video model; no inference started")
+    if model.get("timeout_seconds") != 1800:
+        raise SystemExit("VIDEO_MODEL_TIMEOUT_NOT_UPDATED; no inference started")
     # Print only validated identifiers; do not change configured model.
     info={k:v for k in ("model_id","reasoning_effort") if isinstance((v:=model.get(k)),str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}",v)}
     print("VIDEO_TEST_MODEL "+json.dumps(info),flush=True)

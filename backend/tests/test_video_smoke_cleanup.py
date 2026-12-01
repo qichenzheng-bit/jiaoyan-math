@@ -61,3 +61,29 @@ def test_cleanup_refuses_changed_or_linked_fixture_before_deleting(monkeypatch):
     with pytest.raises(RuntimeError,match="TEST_FIXTURE_LINKED_TO_USER_PROJECT"):
         smoke.cleanup_test_lessons()
     assert not any(method in ("POST","DELETE") for method,_,_ in calls)
+
+
+def test_worker_preflight_checks_live_version_before_paid_calls(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    state={"worker_version":28,"video_timeout_max_seconds":1800,"available":True,
+           "video_inference":True,"credit_ledger":True,"busy":False}
+    calls=[]
+    def request(method,path):
+        calls.append((method,path))
+        return 200,dict(state)
+    monkeypatch.setitem(sys.modules,"video_qoder_adapter",SimpleNamespace(request=request))
+    smoke.verify_worker_for_retest()
+    assert calls==[("GET","/status")]
+    state["worker_version"]=27
+    with pytest.raises(RuntimeError,match="QODER_WORKER_UPGRADE_NOT_VERIFIED"):
+        smoke.verify_worker_for_retest()
+    state["worker_version"]=28
+    state["video_timeout_max_seconds"]=900
+    with pytest.raises(RuntimeError,match="QODER_WORKER_UPGRADE_NOT_VERIFIED"):
+        smoke.verify_worker_for_retest()
+    state["video_timeout_max_seconds"]=1800
+    state["busy"]=True
+    with pytest.raises(RuntimeError,match="QODER_WORKER_BUSY_NO_TEST_STARTED"):
+        smoke.verify_worker_for_retest()
+    assert all(method=="GET" for method,path in calls)
