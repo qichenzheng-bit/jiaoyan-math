@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 SOCKET = "/run/jiaoyan-qoder/worker.sock"
+VIDEO_MODEL_TIMEOUT_MAX = 1800
 VISION_MAX_BYTES = 8 * 1024 * 1024
 VISION_TYPES = {"image/png":".png","image/jpeg":".jpg","image/webp":".webp","image/gif":".gif"}
 
@@ -509,7 +510,7 @@ def status():
         prune_model_waiters()
         available = bool(executable())
         return {"available": available, "detail": "CLI 已安装" if available else "未检测到 qoderclicn",
-                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 27, "credit_ledger":True, "token_usage":True, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
+                "verified_at": verified_at, "login": dict(login), "auth_ui": True, "model_discovery": True, "worker_version": 28, "video_timeout_max_seconds": VIDEO_MODEL_TIMEOUT_MAX, "credit_ledger":True, "token_usage":True, "cross_session_memory_disabled": True, "waiting_count":len(MODEL_WAITERS), "native_video":native_video_enabled() and native_sdk_info["ready"], "native_agent":native_sdk_info["ready"], "native_sdk":dict(native_sdk_info), "vision_attachment": True, "video_reference_attachment": True, "usage_discovery":True, "retained_auth":retained_auth,"user_disconnected":user_disconnected, "video_inference": True, "busy": bool(chat_active or login_process is not None), "chat_available": available and not user_disconnected, "durable_results": True}
 
 def invoke(model, prompt):
     global verified_at,retained_auth
@@ -602,6 +603,12 @@ def credit_event(job,event):
         # Result usage is independent of Credits; never infer from text length.
         usage=event.get("usage")
         if isinstance(usage,dict):
+            # Nonempty video code with two zero counts is unavailable usage.
+            # Never estimate token counts from text length or credit cost.
+            if (str(job.get("credit_kind","")).startswith("video_")
+                    and usage.get("input_tokens")==0 and usage.get("output_tokens")==0
+                    and isinstance(event.get("result"),str) and event["result"].strip()):
+                return
             for field in ("input_tokens","output_tokens"):
                 value=usage.get(field)
                 if type(value) is int and 0<=value<=2**63-1:job[field]=value
@@ -743,6 +750,7 @@ def chat_run(job, exe, model, prompt, attachment=None):
     global chat_active,verified_at,retained_auth
     proc = None
     failure = False
+    failure_reason = ""
     try:
         with tempfile.TemporaryDirectory(prefix="qoder-chat-") as cwd:
             # Prompt is passed as one argv entry; bounded by API and worker.
@@ -785,6 +793,7 @@ def chat_run(job, exe, model, prompt, attachment=None):
                     if not chunk: break
                     buffer+=chunk
                     if len(buffer)>2_000_000:
+                        failure_reason="output_limit"
                         failure=True
                         break
                     while b"\n" in buffer:
@@ -794,13 +803,16 @@ def chat_run(job, exe, model, prompt, attachment=None):
                         credit_event(job,event)
                         delta,final,bad=chat_event(event)
                         failure=failure or bad
+                        if bad and not failure_reason:failure_reason="model_error"
                         with lock:
                             candidate = final or (job["answer"]+delta)
-                            if video and len(candidate)>output_limit: failure=True
+                            if video and len(candidate)>output_limit:
+                                failure_reason="output_limit"; failure=True
                             else: job["answer"]=candidate[:output_limit]
                         if failure: break
                     if failure: break
                 else:
+                    failure_reason="timeout"
                     failure=True
             if buffer.strip():
                 try:
@@ -808,9 +820,11 @@ def chat_run(job, exe, model, prompt, attachment=None):
                     credit_event(job,event)
                     delta,final,bad=chat_event(event)
                     failure=failure or bad
+                    if bad and not failure_reason:failure_reason="model_error"
                     with lock:
                         candidate = final or (job["answer"]+delta)
-                        if video and len(candidate)>output_limit: failure=True
+                        if video and len(candidate)>output_limit:
+                            failure_reason="output_limit"; failure=True
                         else: job["answer"]=candidate[:output_limit]
                 except (ValueError,UnicodeError): pass
             if proc.poll() is None:
@@ -818,10 +832,14 @@ def chat_run(job, exe, model, prompt, attachment=None):
                 except subprocess.TimeoutExpired:
                     stop_process(proc)
                     failure=True
+                    if not failure_reason:failure_reason="process_exit"
             proc.wait()
-            if proc.returncode!=0: failure=True
+            if proc.returncode!=0:
+                failure=True
+                if not failure_reason:failure_reason="process_exit"
     except (OSError,ValueError):
         failure=True
+        if not failure_reason:failure_reason="transport"
     finally:
         if proc is not None:
             if proc.poll() is None: stop_process(proc)
@@ -832,7 +850,13 @@ def chat_run(job, exe, model, prompt, attachment=None):
             if state=="done":
                 verified_at=int(time.time());retained_auth=True
                 persist_auth_metadata()
-            job.update(state=state,detail={"stopped":"已停止生成","failed":"模型调用失败或超时，请检查授权、额度及 CLI 事件格式","done":""}[state],proc=None)
+            if state=="failed" and video:
+                reason=failure_reason or "empty_response"
+                job["failure_reason"]=reason
+                detail={"timeout":"模型调用超过本次时间预算","output_limit":"模型输出超过容量限制","model_error":"模型返回失败事件","process_exit":"模型进程异常退出","transport":"模型进程启动或通信异常","empty_response":"模型未返回有效内容"}[reason]
+            else:
+                detail={"stopped":"已停止生成","failed":"模型调用失败或超时，请检查授权、额度及 CLI 事件格式","done":""}[state]
+            job.update(state=state,detail=detail,proc=None)
             credit_save(job)
             try:
                 save_snapshot(job)
@@ -855,7 +879,7 @@ def chat_start(data, video=False, vision=False):
     system,effort,timeout=data.get("system",""),data.get("effort","default"),data.get("timeout",900)
     if effort != "default" and (not isinstance(effort,str) or effort not in catalog_efforts.get(model, [])):
         return 422,{"detail":"当前模型未报告该推理强度，请刷新模型配置"}
-    if video and (not isinstance(system,str) or "\x00" in system or len(system.encode("utf-8"))>4096 or effort not in ("default","low","medium","high","xhigh","max") or type(timeout) is not int or not 1<=timeout<=900):
+    if video and (not isinstance(system,str) or "\x00" in system or len(system.encode("utf-8"))>4096 or effort not in ("default","low","medium","high","xhigh","max") or type(timeout) is not int or not 1<=timeout<=VIDEO_MODEL_TIMEOUT_MAX):
         return 422,{"detail":"视频模型参数无效"}
     exe=executable()
     if not exe: return 503,{"detail":"未安装 Qoder CN CLI"}

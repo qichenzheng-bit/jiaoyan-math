@@ -133,14 +133,14 @@ def case(item):
         submitted=api("POST",f"/jiaoyan/lessons/{lesson}/generate",{"text":"","revision":0})
         gen_id=ident(submitted.get("id"))
         created_jobs.append(gen_id)
-        deadline=start+1200
+        deadline=start+4200
         while time.monotonic()<deadline:
             gen=api("GET",f"/jobs/{gen_id}")
             if gen.get("status") in TERMINAL-OK:
                 result["status"]="generation_failed"
                 gtext=logs(gen)
                 result["generation_repair"]=any(re.search(r"AI 正在修复代码|修复代码（第",line) for line in gtext)
-                result["error_codes"]=sorted(set(re.findall(r"\b(?:LAYOUT_[A-Z_]+|SCENE_[A-Z_]+|CAPTION_[A-Z_]+|RUNTIME_REPAIR_[A-Z_]+)\b","\n".join(gtext))))[:12]
+                result["error_codes"]=sorted(set(re.findall(r"\b(?:LAYOUT_[A-Z_]+|SCENE_[A-Z_]+|CAPTION_[A-Z_]+|RUNTIME_REPAIR_[A-Z_]+|QODER_VIDEO_[A-Z_0-9]+|MODEL_CALL_FAILED|CHAT_TIMEOUT)\b","\n".join(gtext))))[:12]
                 break
             if gen.get("status") in OK:
                 renders=[j for j in jobs_for(lesson) if j.get("kind")=="render"]
@@ -161,7 +161,7 @@ def case(item):
                             result["media"]=validate_media(lesson)
                             result["first_pass"]=bool(gtext and rtext and not result["generation_repair"] and not result["runtime_repair"])
                         # Only known safe diagnostic codes, no private raw logs.
-                        result["error_codes"]=sorted(set(re.findall(r"\b(?:LAYOUT_[A-Z_]+|SCENE_[A-Z_]+|CAPTION_[A-Z_]+|RUNTIME_REPAIR_[A-Z_]+)\b","\n".join(gtext+rtext))))[:12]
+                        result["error_codes"]=sorted(set(re.findall(r"\b(?:LAYOUT_[A-Z_]+|SCENE_[A-Z_]+|CAPTION_[A-Z_]+|RUNTIME_REPAIR_[A-Z_]+|QODER_VIDEO_[A-Z_0-9]+|MODEL_CALL_FAILED|CHAT_TIMEOUT)\b","\n".join(gtext+rtext))))[:12]
                         break
             time.sleep(5)
         else:

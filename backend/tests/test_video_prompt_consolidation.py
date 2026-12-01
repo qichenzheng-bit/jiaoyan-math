@@ -293,3 +293,13 @@ def test_readable_derivation_and_clean_summary_contract():
             bundle.ensure_budget(prompt, "题源")
     notes = bundle.entry("examples/runtime_notes.json")
     assert "先完整退场具体演算" in notes
+
+
+def test_first_pass_planning_is_capacity_first_and_no_source_rewriting():
+    layout=bundle.entry("shared/09_layout_transition.md")
+    tech=bundle.entry("shared/13_manim_technical.md")
+    assert "空间容量优先于连续书写" in layout
+    assert "H = top_y - bottom_y" in layout
+    assert "高分式先规划1–2行" in layout
+    assert "程序不自动改写公式" in tech
+    assert "高分式先按2–3行" not in tech

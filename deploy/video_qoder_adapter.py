@@ -14,6 +14,8 @@ from uuid import UUID, uuid4
 
 SOCKET = "/run/jiaoyan-qoder/worker.sock"
 MAX_RESPONSE = 2_000_000
+VIDEO_MODEL_TIMEOUT_MAX = 1800
+LEGACY_VIDEO_TIMEOUT_MAX = 900
 PROMPT_LIMIT = 32000
 _job_prompt = ContextVar('job_prompt', default=None)
 _session_factory = None
@@ -178,6 +180,18 @@ def target(kind):
     return {"installed": bool(available), "path": "jiaoyan-qoder-socket" if available else ""}
 
 
+def effective_video_timeout(requested):
+    # Old workers still reject a timeout above 900s.
+    duration = max(1, min(VIDEO_MODEL_TIMEOUT_MAX, math.ceil(requested or VIDEO_MODEL_TIMEOUT_MAX)))
+    if duration <= LEGACY_VIDEO_TIMEOUT_MAX:
+        return duration
+    code, status = request("GET", "/status")
+    cap = status.get("video_timeout_max_seconds")
+    if code == 200 and type(cap) is int and LEGACY_VIDEO_TIMEOUT_MAX <= cap <= VIDEO_MODEL_TIMEOUT_MAX:
+        return min(duration, cap)
+    return LEGACY_VIDEO_TIMEOUT_MAX
+
+
 def cancelled(chat_id):
     from weiguang_backend.ai.cli_probe import is_chat_cancelled
     from weiguang_backend.services.task_control import active_job, is_cancel_requested
@@ -211,7 +225,7 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
         # Worker 27 accepts canonical UUID groups; engine uses UUID.hex.
         # Preserve one business group per engine job, not one per model call.
         group=str(UUID(str(business_job))) if business_job else ident
-        duration = max(1, min(900, math.ceil(timeout or 900)))
+        duration = effective_video_timeout(timeout)
         deadline = started + duration
         while True:
             if cancelled(chat_id):
@@ -234,8 +248,6 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
             if cancelled(chat_id):
                 yield done("cancelled", error="JOB_CANCELLED")
                 return
-            if time.monotonic() >= deadline:
-                raise RuntimeError("QODER_VIDEO_TIMEOUT")
             state = data.get("state")
             answer = data.get("answer")
             if not isinstance(answer, str):
@@ -248,7 +260,14 @@ def chat_cli_stream(kind, exe, model, effort="default", speed="default", prompt=
                 return
             if state in ("failed","stopped"):
                 terminal = True
-                raise RuntimeError("QODER_VIDEO_WORKER_"+state.upper())
+                reason = data.get("failure_reason")
+                code = {"timeout":"QODER_VIDEO_TIMEOUT","output_limit":"QODER_VIDEO_OUTPUT_LIMIT",
+                        "model_error":"QODER_VIDEO_MODEL_ERROR","process_exit":"QODER_VIDEO_PROCESS_EXIT",
+                        "transport":"QODER_VIDEO_TRANSPORT_ERROR","empty_response":"QODER_VIDEO_EMPTY_RESPONSE",
+                        "worker_restart":"QODER_VIDEO_WORKER_RESTART"}.get(reason) if isinstance(reason,str) else None
+                raise RuntimeError(code or ("QODER_VIDEO_WORKER_"+state.upper()))
+            if time.monotonic() >= deadline:
+                raise RuntimeError("QODER_VIDEO_TIMEOUT")
             if state != "running":
                 raise RuntimeError("QODER_VIDEO_UNKNOWN_STATE")
             if answer.startswith(prior) and len(answer)>len(prior):
@@ -444,12 +463,15 @@ def create_app():
             setting=db.get(GlobalAiSetting,group)
             if setting is None:
                 db.add(GlobalAiSetting(id=group,provider_id=provider.id,model_id="Auto",
-                    reasoning_effort="default",speed="default",timeout_seconds=900))
+                    reasoning_effort="default",speed="default",timeout_seconds=VIDEO_MODEL_TIMEOUT_MAX))
             elif setting.provider_id != provider.id:
                 setting.provider_id=provider.id
                 setting.model_id="Auto"
                 setting.reasoning_effort="default"
                 setting.speed="default"
-                setting.timeout_seconds=900
+                setting.timeout_seconds=VIDEO_MODEL_TIMEOUT_MAX
+            elif setting.timeout_seconds==LEGACY_VIDEO_TIMEOUT_MAX:
+                # Migrate the former system default without changing model/effort.
+                setting.timeout_seconds=VIDEO_MODEL_TIMEOUT_MAX
         db.commit()
     return app

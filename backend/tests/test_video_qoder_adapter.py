@@ -199,3 +199,29 @@ def test_every_generate_job_captures_current_rules_again(monkeypatch):
     assert [r.key for r in saved]==["jiaoyan:video:prompt:job-1","jiaoyan:video:prompt:job-2"]
     assert [json.loads(r.value)["rules"]["system"] for r in saved]==["old rules","new rules"]
     assert lesson.latest_video=="old.mp4"
+
+
+@pytest.mark.parametrize("cap,expected", [(None,900),(1800,1800),(1200,1200)])
+def test_video_timeout_negotiates_worker_cap_without_retry(monkeypatch,cap,expected):
+    calls=[]
+    monkeypatch.setattr(adapter,"cancelled",lambda _:False)
+    def req(method,path,data=None):
+        calls.append((method,path,data))
+        if path=="/status":
+            return 200,{} if cap is None else {"video_timeout_max_seconds":cap}
+        return 200,{"state":"done","answer":"code"}
+    monkeypatch.setattr(adapter,"request",req)
+    assert adapter.chat_cli("qoder_cli","","Auto",prompt="test",timeout=1800)["status"]=="ok"
+    sent=[d for _,path,d in calls if path=="/video/start"]
+    assert len(sent)==1 and expected-2<=sent[0]["timeout"]<=expected
+
+@pytest.mark.parametrize("reason,code", [("timeout","QODER_VIDEO_TIMEOUT"),("output_limit","QODER_VIDEO_OUTPUT_LIMIT"),("model_error","QODER_VIDEO_MODEL_ERROR"),("process_exit","QODER_VIDEO_PROCESS_EXIT"),("worker_restart","QODER_VIDEO_WORKER_RESTART")])
+def test_worker_failure_reasons_are_preserved_without_retry(monkeypatch,reason,code):
+    monkeypatch.setattr(adapter,"cancelled",lambda _:False)
+    calls=[]
+    def req(method,path,data=None):
+        calls.append(path)
+        return 200,{"state":"failed","answer":"","failure_reason":reason}
+    monkeypatch.setattr(adapter,"request",req)
+    result=adapter.chat_cli("qoder_cli","","Auto",prompt="test",timeout=900)
+    assert result["error"]==code and calls==["/video/start"]

@@ -33,6 +33,7 @@ def test_video_model_syncs_both_groups(monkeypatch):
             for group in state.values():
                 group["model_id"]=body["model_id"]
                 group["reasoning_effort"]=body["reasoning_effort"]
+                group["timeout_seconds"]=body["timeout_seconds"]
             return {"configured":True,"model_id":body["model_id"]}
         return {"groups":state}
     monkeypatch.setattr(video_engine,"call",call)

@@ -465,3 +465,11 @@ def test_video_hex_group_compatible_with_existing_worker(tmp_path,monkeypatch):
     row=result["rows"][0]
     assert row["group_id"]==engine_id and row["calls"]==2
     assert (row["credits"],row["input_tokens"],row["output_tokens"])==(1.75,20,10)
+
+
+def test_video_placeholder_zero_tokens_remain_unknown():
+    job={"credit_kind":"video_generate"}
+    worker.credit_event(job,{"type":"result","total_credits":1.0,"result":"generated scene code","usage":{"input_tokens":0,"output_tokens":0}})
+    assert job["credits"]==1.0
+    assert "input_tokens" not in job and "output_tokens" not in job
+    assert worker.VIDEO_MODEL_TIMEOUT_MAX==1800

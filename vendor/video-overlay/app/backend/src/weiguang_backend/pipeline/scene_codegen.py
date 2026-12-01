@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import re
+import time
 
 from animation_engine.render.layout_constraints import layout_prompt_fields
 
@@ -79,15 +81,18 @@ def generate_scene_sources(*, source: LessonSource, client, output_dir: Path,
     if log:
         log("AI", "开始生成代码"
             + (f"（含 {len(images)} 张参考图）" if images else ""))
+    started = time.monotonic()
     try:
         response = invoke_scene_model(
             client, system=system, user_json=user, timeout=1800,
             images=list(images) or None,
         )
-    except Exception:
+    except Exception as exc:
         if log:
-            # 运行日志只写中文：具体错误码与英文原文由失败收尾统一翻译。
-            log("生成", "模型调用失败，本次生成中止")
+            # Only allowlisted machine codes, never private prompts or payloads.
+            match = re.search(r"\b(?:QODER_VIDEO_(?:QUEUE_TIMEOUT|TIMEOUT|OUTPUT_LIMIT|MODEL_ERROR|PROCESS_EXIT|TRANSPORT_ERROR|EMPTY_RESPONSE|WORKER_RESTART|WORKER_FAILED|WORKER_STOPPED|REQUEST_REJECTED_\d{3}|STATUS_UNAVAILABLE|PROMPT_TOO_LONG_OR_EMPTY)|CLI_RESPONSE_EMPTY|CHAT_TIMEOUT)\b",str(exc))
+            code = match.group(0) if match else "MODEL_CALL_FAILED"
+            log("生成", f"模型调用失败 [{code}]，实际耗时 {time.monotonic()-started:.1f} 秒，本次生成中止")
         raise
     text = response.text
     seconds = response.seconds
