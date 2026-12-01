@@ -56,7 +56,15 @@ def test_video_request_rejects_oversize_and_unsafe_parameters(monkeypatch):
     monkeypatch.setattr(worker,"catalog",None)
     ident="12345678-1234-1234-1234-123456789abc"
     assert worker.chat_start({"id":ident,"model":"Auto","prompt":"题"*41000},video=True)[0]==422
-    assert worker.chat_start({"id":ident,"model":"Auto","prompt":"ok","timeout":901},video=True)[0]==422
+    # Worker 28 extends the video-only limit from 900 to 1800 seconds.
+    for invalid in (0,-1,1801,True,1800.5,"1800"):
+        assert worker.chat_start({"id":ident,"model":"Auto","prompt":"ok","timeout":invalid},video=True)[0]==422
+    # Reaching executable discovery proves these values pass validation;
+    # mock an unavailable CLI so no model task is started in this test.
+    monkeypatch.setattr(worker,"executable",lambda:None)
+    for valid in (1,900,901,1800):
+        status,result=worker.chat_start({"id":ident,"model":"Auto","prompt":"ok","timeout":valid},video=True)
+        assert status==503 and result["detail"]=="未安装 Qoder CN CLI"
     assert worker.chat_start({"id":ident,"model":"Auto","prompt":"ok","effort":"--help"},video=True)[0]==422
     assert worker.chat_start({"id":ident,"model":"Auto","prompt":"ok","system":"x"*4097},video=True)[0]==422
 
